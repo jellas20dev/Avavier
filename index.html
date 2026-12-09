@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Millbrook - Village Prototype</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
@@ -34,6 +35,31 @@
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     color: #fff; font-size: 22px; background: rgba(0,0,0,.35); cursor: pointer;
   }
+
+  /* --- touch controls (only shown on phones/tablets) --- */
+  #touch-ui { display: none; }
+  body.touch #touch-ui { display: block; }
+  body.touch .desktop-only { display: none; }
+  body.touch { touch-action: none; user-select: none; -webkit-user-select: none; }
+  body.touch #hud { padding: 6px 12px; }
+  body.touch #place { margin: 0; font-size: 16px; }
+  body.touch #dialogue { bottom: auto; top: 60px; }
+  body.touch #prompt { bottom: 170px; }
+  #joy {
+    position: fixed; left: 28px; bottom: 28px; width: 130px; height: 130px; border-radius: 50%;
+    background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.35);
+  }
+  #joy-knob {
+    position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+    border-radius: 50%; background: rgba(255,255,255,.45); pointer-events: none;
+  }
+  #touch-ui button {
+    position: fixed; border-radius: 50%; border: 2px solid rgba(255,255,255,.45);
+    background: rgba(0,0,0,.35); color: #fff; font: bold 15px system-ui, sans-serif;
+  }
+  #btn-jump { right: 28px; bottom: 36px; width: 84px; height: 84px; }
+  #btn-talk { right: 128px; bottom: 96px; width: 68px; height: 68px; opacity: .35; }
+  #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -42,8 +68,15 @@
 <body>
 <div id="hud">
   <div id="place">Millbrook</div>
-  <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
-  <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse
+  <div class="desktop-only">
+    <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
+    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse
+  </div>
+</div>
+<div id="touch-ui">
+  <div id="joy"><div id="joy-knob"></div></div>
+  <button id="btn-talk">Talk</button>
+  <button id="btn-jump">Jump</button>
 </div>
 <div id="labels"></div>
 <div id="prompt"></div>
@@ -883,8 +916,8 @@ function updateDialogue(dt) {
   const line = dialogue.lines[dialogue.index];
   dialogue.shown = Math.min(line.length, dialogue.shown + dt * CFG.textSpeed);
   dlgText.textContent = line.slice(0, Math.floor(dialogue.shown));
-  dlgHint.textContent = dialogue.shown < line.length ? '[E] skip'
-    : dialogue.index < dialogue.lines.length - 1 ? '[E] continue' : '[E] close';
+  dlgHint.textContent = keyHint + (dialogue.shown < line.length ? 'skip'
+    : dialogue.index < dialogue.lines.length - 1 ? 'continue' : 'close');
   // walked away? end the conversation
   if (Math.hypot(player.pos.x - dialogue.npc.pos.x, player.pos.z - dialogue.npc.pos.z) > CFG.talkRange + 2) {
     dialogue.npc = null;
@@ -909,10 +942,7 @@ let nearby = null;
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { timeSinceJumpPressed = 0; e.preventDefault(); }
-  if (e.code === 'KeyE' && !e.repeat) {
-    if (dialogue.npc) advanceDialogue();
-    else if (nearby) startDialogue(nearby);
-  }
+  if (e.code === 'KeyE' && !e.repeat) interact();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -932,6 +962,77 @@ addEventListener('wheel', (e) => {
 });
 
 // ============================================================
+//  TOUCH CONTROLS (phones/tablets): joystick, drag to look, buttons
+// ============================================================
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const keyHint = isTouch ? 'Talk: ' : '[E] ';
+const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
+const look = { id: null, x: 0, y: 0 };
+const joyEl = document.getElementById('joy');
+const knobEl = document.getElementById('joy-knob');
+const talkBtn = document.getElementById('btn-talk');
+
+function interact() {
+  if (dialogue.npc) advanceDialogue();
+  else if (nearby) startDialogue(nearby);
+}
+
+if (isTouch) {
+  document.body.classList.add('touch');
+  overlay.style.display = 'none';
+  const JOY_MAX = 50; // pixels the knob can travel
+
+  const moveJoy = (t) => {
+    let dx = t.clientX - joy.cx, dy = t.clientY - joy.cy;
+    const d = Math.hypot(dx, dy);
+    if (d > JOY_MAX) { dx *= JOY_MAX / d; dy *= JOY_MAX / d; }
+    joy.x = dx / JOY_MAX; joy.y = dy / JOY_MAX;
+    knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+
+  joyEl.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0], r = joyEl.getBoundingClientRect();
+    joy.id = t.identifier;
+    joy.cx = r.left + r.width / 2; joy.cy = r.top + r.height / 2;
+    moveJoy(t);
+  }, { passive: false });
+
+  // dragging anywhere else on the screen rotates the camera
+  renderer.domElement.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    if (look.id === null) Object.assign(look, { id: t.identifier, x: t.clientX, y: t.clientY });
+  }, { passive: false });
+
+  addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === joy.id) moveJoy(t);
+      else if (t.identifier === look.id) {
+        yaw -= (t.clientX - look.x) * 0.006;
+        pitch = THREE.MathUtils.clamp(pitch + (t.clientY - look.y) * 0.006, -0.3, 1.3);
+        look.x = t.clientX; look.y = t.clientY;
+      }
+    }
+  }, { passive: false });
+
+  const endTouch = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; knobEl.style.transform = ''; }
+      if (t.identifier === look.id) look.id = null;
+    }
+  };
+  addEventListener('touchend', endTouch);
+  addEventListener('touchcancel', endTouch);
+
+  const jumpBtn = document.getElementById('btn-jump');
+  jumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); keys.Space = true; timeSinceJumpPressed = 0; }, { passive: false });
+  jumpBtn.addEventListener('touchend', () => { keys.Space = false; });
+  talkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); interact(); }, { passive: false });
+}
+
+// ============================================================
 //  PLAYER UPDATE
 // ============================================================
 const moveDir = new THREE.Vector3();
@@ -940,13 +1041,13 @@ function updatePlayer(dt, time) {
   const talking = !!dialogue.npc;
 
   // --- movement direction relative to the camera ---
-  const forward = talking ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-  const strafe  = talking ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const forward = talking ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
+  const strafe  = talking ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
   const sy = Math.sin(yaw), cy = Math.cos(yaw);
   moveDir.set(-sy * forward + cy * strafe, 0, -cy * forward - sy * strafe);
   if (moveDir.lengthSq() > 0) moveDir.normalize();
 
-  const running = keys.ShiftLeft || keys.ShiftRight;
+  const running = keys.ShiftLeft || keys.ShiftRight || Math.hypot(joy.x, joy.y) > 0.95; // joystick pushed all the way = run
   const targetSpeed = running ? CFG.runSpeed : CFG.walkSpeed;
   const k = 1 - Math.exp(-(player.grounded ? CFG.groundAccel : CFG.airAccel) * dt);
   player.vel.x += (moveDir.x * targetSpeed - player.vel.x) * k;
@@ -1036,9 +1137,10 @@ function updateUI() {
 
   nearby = dialogue.npc ? null : nearestNPC();
   if (nearby) {
-    promptEl.innerHTML = `<b>[E]</b> Talk to ${nearby.def.name}`;
+    promptEl.innerHTML = `${isTouch ? '' : '<b>[E]</b> '}Talk to ${nearby.def.name}`;
     promptEl.style.display = 'block';
   } else promptEl.style.display = 'none';
+  talkBtn.classList.toggle('active', !!(nearby || dialogue.npc));
 }
 
 // ============================================================
