@@ -12,7 +12,8 @@
   }
   #hud b { color: #ffd76a; }
   #place { font-family: Georgia, serif; font-size: 20px; color: #f3e2b3; margin-bottom: 4px; }
-  #clock { font-size: 13px; color: #f3e9d2; margin-bottom: 6px; }
+  #clock { font-size: 13px; color: #f3e9d2; margin-bottom: 2px; }
+  #weather { font-size: 12px; color: #d8e4f0; margin-bottom: 6px; }
   #labels div {
     position: fixed; left: 0; top: 0; color: #fff; font-size: 13px; text-align: center; white-space: nowrap;
     text-shadow: 0 1px 3px #000, 0 0 2px #000; pointer-events: none; display: none;
@@ -61,6 +62,7 @@
   #btn-jump { right: 28px; bottom: 36px; width: 84px; height: 84px; }
   #btn-time { right: 12px; top: 12px; width: 48px; height: 48px; font-size: 18px !important; }
   body.touch #clock { font-size: 11px; margin: 2px 0 0; }
+  body.touch #weather { font-size: 11px; margin: 0; }
   #btn-talk { right: 128px; bottom: 96px; width: 68px; height: 68px; opacity: .35; }
   #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
 </style>
@@ -75,6 +77,7 @@
 <div id="hud">
   <div id="place">Millbrook</div>
   <div id="clock"></div>
+  <div id="weather"></div>
   <div class="desktop-only">
     <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
     <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time
@@ -284,7 +287,7 @@ const NPCS = [
   },
   {
     name: 'Wim', role: 'Farmer', behavior: 'wander', home: [-26, 26], radius: 3.5, speed: 1.2,
-    schedule: 'worker', hours: [5.5, 18], access: { path: [[-19, 26]], road: 'south', t: 26 },
+    schedule: 'worker', hours: [5.5, 18], profession: 'farmer', access: { path: [[-19, 26]], road: 'south', t: 26 },
     look: { skin: 0xc68642, shirt: 0x9a8a5a, pants: 0x5a4a3a, hat: 'wide', hatColor: 0xd9c27a },
     dialogue: [
       ['Hay won\'t stack itself.', 'Have you seen my goat? Brown, one horn, terrible temper.'],
@@ -396,10 +399,14 @@ const FLOWERS = {
 };
 
 const TREES = {
-  apple:  { label: 'apple',  leaf: 0x4a8a3f, fruit: 0xc0392b, fact: "Best cider on the road comes from that tree. Don't tell the inn." },
-  pear:   { label: 'pear',   leaf: 0x56923f, fruit: 0xc8d84a, fact: "Planted it the day I moved in. It's been dropping pears on my head ever since." },
+  // keys: canopy color through the year [month, color]: blossom in spring, gold in autumn, bare in winter
+  apple:  { label: 'apple',  leaf: 0x4b8b40, fruit: 0xc0392b,
+    keys: [[0, 0x7a6a5a], [0.4, 0xf4d6de], [1.3, 0xf4d6de], [2, 0x4b8b40], [6.4, 0x4b8b40], [7.4, 0xd89a3a], [8.4, 0xb8642a], [9.2, 0x7a6a5a]], fact: "Best cider on the road comes from that tree. Don't tell the inn." },
+  pear:   { label: 'pear',   leaf: 0x56923f, fruit: 0xc8d84a,
+    keys: [[0, 0x7a6a5a], [0.3, 0xf4f2ea], [1.2, 0xf4f2ea], [1.9, 0x56923f], [6.4, 0x56923f], [7.4, 0xe0b840], [8.4, 0xc8802a], [9.2, 0x7a6a5a]], fact: "Planted it the day I moved in. It's been dropping pears on my head ever since." },
   cherry: { label: 'cherry', leaf: 0xf2a7c3, fruit: null,     fact: "It blooms pink all year round. It's not supposed to do that." },
-  plum:   { label: 'plum',   leaf: 0x3f7a3a, fruit: 0x6a3a8a, fact: 'The plums are sweetest after the first frost. Patience is the secret.' },
+  plum:   { label: 'plum',   leaf: 0x3e7b3b, fruit: 0x6a3a8a,
+    keys: [[0, 0x7a6a5a], [0.5, 0xf0e4f0], [1.4, 0xf0e4f0], [2.1, 0x3e7b3b], [6.6, 0x3e7b3b], [7.6, 0xc0582a], [8.6, 0x9a3a2a], [9.3, 0x7a6a5a]], fact: 'The plums are sweetest after the first frost. Patience is the secret.' },
 };
 
 const VEGETABLES = {
@@ -492,8 +499,79 @@ function calendarInfo(dayIndex) {
     restDay: weekday === C.restDay, phase, phaseName,
     fullMoon: day >= 14 && day <= 16, newMoon: day >= 27 || day <= 2,
     midsummer: month === C.midsummer[0] && day === C.midsummer[1],
+    season: MONTH_CLIMATE[month][0],
+    festival: FESTIVALS.find(f => f.month === month && f.day === day) ?? null,
   };
 }
+
+// ============================================================
+//  SEASONS, CLIMATE AND FESTIVALS
+// ============================================================
+const SEASONS = {
+  spring: { label: 'Spring', icon: '🌱', weather: { clear: 4, cloudy: 3, rain: 3, storm: 0.4, fog: 1 } },
+  summer: { label: 'Summer', icon: '🌞', weather: { clear: 6, cloudy: 2, rain: 1.5, storm: 1, fog: 0.2 } },
+  autumn: { label: 'Autumn', icon: '🍂', weather: { clear: 3, cloudy: 3, rain: 3, storm: 0.8, fog: 2 } },
+  winter: { label: 'Winter', icon: '❄️', weather: { clear: 3, cloudy: 3, snow: 4, rain: 0.5, fog: 1.5 } },
+};
+// Season and average temperature (°C) of each month, in the same order as CALENDAR.months
+const MONTH_CLIMATE = [
+  ['spring', 9], ['spring', 12], ['spring', 15], ['summer', 20], ['summer', 24], ['summer', 22],
+  ['autumn', 17], ['autumn', 12], ['autumn', 7], ['winter', 2], ['winter', -3], ['winter', -6], ['winter', 1],
+];
+// cloud / rain / snow / fog: how much of each (0..1). temp: how it shifts the temperature.
+const WEATHER = {
+  clear:  { label: 'Clear',  icon: '☀️', cloud: 0,    rain: 0,   snow: 0,   fog: 0,   temp: 1.5 },
+  cloudy: { label: 'Cloudy', icon: '☁️', cloud: 0.6,  rain: 0,   snow: 0,   fog: 0.1, temp: -1 },
+  rain:   { label: 'Rain',   icon: '🌧️', cloud: 0.85, rain: 0.7, snow: 0,   fog: 0.3, temp: -2.5 },
+  storm:  { label: 'Storm',  icon: '⛈️', cloud: 1,    rain: 1,   snow: 0,   fog: 0.4, temp: -4 },
+  snow:   { label: 'Snow',   icon: '🌨️', cloud: 0.8,  rain: 0,   snow: 0.8, fog: 0.4, temp: -2 },
+  fog:    { label: 'Fog',    icon: '🌫️', cloud: 0.5,  rain: 0,   snow: 0,   fog: 1,   temp: -1 },
+};
+// Village festivals (month index, day, hours). The whole village gathers in the plaza.
+const FESTIVALS = [
+  { name: 'Midsummer Watch',  month: 3,  day: 15, from: 20, to: 24, bonfire: false,
+    line: 'Midsummer! Everyone is waiting by the well. Will it glow this year?' },
+  { name: 'Harvest Festival', month: 6,  day: 15, from: 16, to: 23, bonfire: true,
+    line: 'Harvest Festival! Eat, drink, dance. Tomorrow we count what the winter will take.' },
+  { name: 'Longest Night',    month: 11, day: 15, from: 17, to: 22, bonfire: true,
+    line: 'The Longest Night. We keep the fire burning until the dark gives up.' },
+];
+// Work hours per season (null = no work that season). Missing seasons use the normal hours.
+const JOB_SEASONS = {
+  farmer:     { spring: [5.5, 18.5], summer: [5, 19], autumn: [6, 18], winter: [9, 15] },
+  shepherd:   { spring: [5.5, 18], summer: [5.5, 19], autumn: [6.5, 17], winter: [8, 15] },
+  woodcutter: { summer: [7, 15], autumn: [6.5, 17.5], winter: [7, 16] },
+  hunter:     { autumn: [5, 18], winter: [7, 14] },
+  fisher:     { summer: [5, 18], winter: [10, 14] },
+  beekeeper:  { winter: null },
+  chandler:   { winter: [7, 20] },
+  healer:     { winter: [7, 20] },
+};
+// Jobs done indoors: on wet days these people work inside the house
+const INDOOR_JOBS = ['weaver', 'potter', 'cobbler', 'chandler', 'healer'];
+
+const WEATHER_LINES = {
+  rain:  ['Wretched rain. The roof leaks right over my bed.', 'Rain again. The garden is happy, at least.', 'Mind the puddles. The deep one by the well has swallowed boots.'],
+  storm: ['Get inside, traveler! This storm will flatten the barley.', 'Hear that thunder? Old folk say it is the hill grumbling.'],
+  snow:  ['Snow! Everything sounds softer when it snows.', 'My knees knew this snow was coming three days ago.'],
+  snowKid: ['SNOWBALL FIGHT! You are on my team!', 'I made a snow knight! He has a carrot sword.'],
+  fog:   ['This fog... you can hear things in it you cannot see.', 'Stay on the road in fog like this. Always stay on the road.'],
+  hot:   ['Hot as a forge out here.', 'Too hot to think. Too hot to work. Too hot to complain, almost.'],
+  cold:  ['Cold enough to freeze the words in your mouth.', 'Keep moving, traveler. Standing still is how the cold gets you.'],
+};
+// What people say about their work in each season
+const SEASON_WORK = {
+  farmer:     { spring: 'Sowing season. Every seed in the ground is a meal next winter.', summer: 'Weeding, watering, praying for rain. Not too much rain.',
+                autumn: 'Harvest! My back will hate me by Fallmoon.', winter: 'Winter is for mending tools and eating what we saved.' },
+  woodcutter: { autumn: 'Everyone wants firewood before the frost. I barely sleep.', winter: 'Cold axe, cold hands, warm houses. Fair trade.' },
+  beekeeper:  { spring: 'The bees wake hungry in spring. So do I.', winter: 'The hives sleep in winter. I check on them and whisper. They like that.' },
+  fisher:     { winter: 'The river froze at the edges. I fish the middle, carefully.', summer: 'Long days, fat fish.' },
+  shepherd:   { spring: 'Lambing season. No sleep for anyone.', summer: 'Shearing time. The sheep are furious about it.' },
+  hunter:     { autumn: 'Deer are fat before winter. Best hunting of the year.' },
+  chandler:   { winter: 'Long nights, more candles. My best season.' },
+  healer:     { winter: 'Coughs and chills all winter. I have barely sat down since Frostmoon.' },
+};
+
 
 // ============================================================
 //  SCENE, RENDERER, LIGHTS
@@ -531,8 +609,8 @@ addEventListener('resize', () => {
 // ============================================================
 // Flat-shaded material for a low-poly look (cached by color)
 const matCache = new Map();
-function mat(color, emissive = 0) {
-  const key = color + ':' + emissive;
+function mat(color, emissive = 0, tag = '') {
+  const key = color + ':' + emissive + ':' + tag;
   if (!matCache.has(key)) {
     matCache.set(key, new THREE.MeshStandardMaterial({
       color, flatShading: true, roughness: 0.9,
@@ -643,7 +721,9 @@ const INSTANCE_GEOS = {
   sunHead: new THREE.CylinderGeometry(0.24, 0.24, 0.06, 10).rotateX(Math.PI / 2 - 0.35),
   spike:   new THREE.ConeGeometry(0.045, 0.32, 5),
   fruit:   new THREE.IcosahedronGeometry(0.09, 0),
+  center:  new THREE.IcosahedronGeometry(0.09, 0),
 };
+const instancedMeshes = [];
 const instanceData = new Map();
 const dummy = new THREE.Object3D();
 // s: uniform scale or [x, y, z]
@@ -658,7 +738,8 @@ function scatter(kind, color, x, y, z, s = 1, rotY = rand() * Math.PI * 2) {
 }
 function buildInstances() {
   for (const { kind, color, matrices } of instanceData.values()) {
-    const m = new THREE.InstancedMesh(INSTANCE_GEOS[kind], mat(color), matrices.length);
+    const m = new THREE.InstancedMesh(INSTANCE_GEOS[kind], mat(color, 0, kind === 'bush' ? 'bush' : ''), matrices.length);
+    instancedMeshes.push({ kind, color, mesh: m });
     matrices.forEach((mx, i) => m.setMatrixAt(i, mx));
     m.castShadow = kind === 'bush';
     m.receiveShadow = true;
@@ -695,7 +776,7 @@ function plantFlower(species, color, x, y, z) {
     case 'disc':
       scatter('leaf', pick(GREENS), x, y + 0.06, z, 0.6);
       scatter('disc', color, x, y + 0.22, z);
-      scatter('fruit', 0xf2c12e, x, y + 0.24, z, 0.5);
+      scatter('center', 0xf2c12e, x, y + 0.24, z, 0.5);
       break;
     case 'bigcup':
       scatter('leaf', pick(GREENS), x, y + 0.08, z, 0.7);
@@ -732,7 +813,9 @@ function boundary(parent, x1, z1, x2, z2, hedge, fenceColor = 0xd8cfb8) {
   const alongX = Math.abs(x2 - x1) > Math.abs(z2 - z1);
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   if (hedge) {
-    addCollider(add(parent, alongX ? box(len, 0.9, 0.6) : box(0.6, 0.9, len), pick(GREENS), cx, 0.45, cz));
+    const c = pick(GREENS), m = add(parent, alongX ? box(len, 0.9, 0.6) : box(0.6, 0.9, len), c, cx, 0.45, cz);
+    m.material = mat(c, 0, 'foliage');
+    addCollider(m);
     return;
   }
   const n = Math.max(1, Math.round(len / 1.2));
@@ -756,12 +839,12 @@ function hitBox(parent, x, y, z, w, h, d) {
 // ============================================================
 //  GROUND, PLAZA, ROADS
 // ============================================================
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), mat(0x7cb35a));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), mat(0x7cb35a, 0, 'ground'));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA_RADIUS, 48), mat(0xb8ab94));
+const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA_RADIUS, 48), mat(0xb8ab94, 0, 'ground'));
 plaza.rotation.x = -Math.PI / 2;
 plaza.position.y = 0.03;
 plaza.receiveShadow = true;
@@ -770,7 +853,7 @@ scene.add(plaza);
 // 4 dirt roads leaving the plaza: north, south, east, west
 const ROADS = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 for (const [dx, dz] of ROADS) {
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, ROAD_LENGTH), mat(0xa58a62));
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, ROAD_LENGTH), mat(0xa58a62, 0, 'ground'));
   road.rotation.x = -Math.PI / 2;
   road.rotation.z = Math.atan2(dx, dz);
   road.position.set(dx * ROAD_LENGTH / 2, 0.02, dz * ROAD_LENGTH / 2);
@@ -785,6 +868,8 @@ const WALL_COLORS = [0xefe6d2, 0xe8d9b5, 0xd9c7a3, 0xf2efe6, 0xe6d0b0];
 const ROOF_COLORS = [0x8a3b2e, 0x6e4b3a, 0xb59a5a, 0x55606e, 0x7a4a2e];
 const SHUTTER_COLORS = [0x4a7a4a, 0x8a3b2e, 0x3b5a8a, 0x6b4a2b];
 const BEAM = 0x5a3d26, GLASS = 0x2f3e52, DOOR = 0x6b4226, STONE = 0x8a8580, WOOD = 0x8b5a2b;
+
+const CHIMNEYS = []; // chimney tops in world space (smoke)
 
 // Timber-frame house. `facing` = direction the front door looks at ([x, z]).
 // Local space: front door at +Z, so gardens etc. can be added to the returned group.
@@ -822,7 +907,12 @@ function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimne
   // roof + chimney
   const roofH = w * 0.4;
   const roofMesh = add(g, prismGeo(w + 1, roofH, d + 0.8), roof, 0, h, 0);
-  if (chimney) add(g, box(0.7, 2.4, 0.7), STONE, w * 0.22, h + roofH * 0.35 + 1.2, -d * 0.2);
+  roofMesh.material = mat(roof, 0, 'roof');
+  if (chimney) {
+    add(g, box(0.7, 2.4, 0.7), STONE, w * 0.22, h + roofH * 0.35 + 1.2, -d * 0.2);
+    g.updateMatrixWorld(true);
+    CHIMNEYS.push(g.localToWorld(new THREE.Vector3(w * 0.22, h + roofH * 0.35 + 2.6, -d * 0.2)));
+  }
 
   addCollider(walls);
   camBlockers.push(walls, roofMesh);
@@ -1016,9 +1106,13 @@ function spawnAnimal(type, x, z, bounds) {
   root.rotation.y = rand() * Math.PI * 2;
   root.userData.dynamic = true;
   scene.add(root);
-  animals.push({ root, x, z, bounds, speed: A.speed, hop: A.hop, target: null, wait: rand() * 3, phase: rand() * 6, moving: false });
+  animals.push({ type, root, x, z, bounds, speed: A.speed, hop: A.hop, target: null, wait: rand() * 3, phase: rand() * 6, moving: false });
 }
+const SHELTERING = new Set(['chicken', 'rabbit', 'goose']); // go into the coop / hutch
 function updateAnimal(a, dt, time) {
+  const away = SHELTERING.has(a.type) && (climate.rain > 0.3 || climate.snow > 0.3 || darkness > 0.7);
+  a.root.visible = !away;
+  if (away) return;
   a.moving = false;
   if (a.wait > 0) a.wait -= dt;
   else {
@@ -1049,6 +1143,10 @@ function spawnBees(x, y, z) {
   }
 }
 function updateBees(time) {
+  // bees stay in the hive in winter, in the cold, in the rain and at night
+  const out = gameTime.cal.season !== 'winter' && climate.temp > 10 && climate.rain < 0.2 && darkness < 0.5;
+  for (const b of bees) b.m.visible = out;
+  if (!out) return;
   for (const b of bees) {
     const t = time * b.speed + b.phase;
     b.m.position.set(b.x + Math.cos(t) * b.r, b.y + Math.sin(t * 1.7) * 0.25, b.z + Math.sin(t) * b.r);
@@ -1061,7 +1159,7 @@ function updateBees(time) {
 function fruitTree(g, x, z, key) {
   const T = TREES[key];
   addCollider(add(g, box(0.35, 2, 0.35), 0x6b4a2b, x, 1, z));
-  add(g, new THREE.IcosahedronGeometry(1.4, 0), T.leaf, x, 2.8, z);
+  add(g, new THREE.IcosahedronGeometry(1.4, 0), T.leaf, x, 2.8, z).material = mat(T.leaf, 0, 'canopy');
   if (!T.fruit) return;
   g.updateMatrixWorld(true);
   for (let i = 0; i < 14; i++) {
@@ -1315,7 +1413,7 @@ function placeResidents(g, d, yard, h, spots, house) {
   for (const p of visible) {
     const def = { name: `${p.first} ${p.surname}`, role: roleLabel(p), look: lookFor(p, h),
                   dialogue: residentDialogue(p, h), speed: AGE_GROUPS[p.group].speed,
-                  schedule: scheduleFor(p), hours: hoursFor(p),
+                  schedule: scheduleFor(p), hours: hoursFor(p), profession: p.retired ? null : p.profession,
                   social: rand() < (p.group === 'adult' ? 0.45 : p.group === 'elder' ? 0.2 : 0),
                   moonStruck: rand() < 0.35 };
     const mine = spots.filter(s => s.owner === p);
@@ -1413,6 +1511,8 @@ ROADS.forEach(([dx, dz], road) => {
   const forge = add(g, box(2.2, 1.1, 1.8), STONE, -2.6, 0.55, -2.0);
   add(g, box(1.7, 0.05, 1.3), 0xff6a1a, -2.6, 1.12, -2.0, 0xff4a00); // embers
   add(g, box(1, 5, 1), STONE, -2.6, 3.0, -2.4);                      // chimney
+  g.updateMatrixWorld(true);
+  CHIMNEYS.push(Object.assign(g.localToWorld(new THREE.Vector3(-2.6, 5.7, -2.4)), { forge: true }));
   add(g, box(0.5, 0.6, 0.5), 0x3a3a3a, 1, 0.3, 0.8);                 // anvil base
   const anvil = add(g, box(1, 0.24, 0.45), 0x4a4a4a, 1, 0.72, 0.8);
   const barrel = add(g, cyl(0.5, 0.5, 1.1, 10), WOOD, 3.5, 0.55, -2.2);
@@ -1553,7 +1653,8 @@ for (const [x, z] of [[12.5, 4], [13.2, 5], [-13, -4], [4, -14], [21, 5.2], [-24
 function tree(x, z) {
   const s = 1 + rand() * 0.8;
   addCollider(add(scene, box(0.5 * s, 1.6 * s, 0.5 * s), 0x6b4a2b, x, 0.8 * s, z));
-  add(scene, new THREE.ConeGeometry(1.6 * s, 3.2 * s, 7), pick([0x3f8f4a, 0x357a3f, 0x4a9a4a]), x, 3.1 * s, z);
+  const c = pick([0x3f8f4a, 0x357a3f, 0x4a9a4a]);
+  add(scene, new THREE.ConeGeometry(1.6 * s, 3.2 * s, 7), c, x, 3.1 * s, z).material = mat(c, 0, 'foliage');
 }
 for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
   const a = rand() * Math.PI * 2, r = 30 + rand() * 110;
@@ -1770,13 +1871,17 @@ const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n 
 const MOON_ICONS = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
 
 function advanceTime(dt) {
-  gameTime.hour += dt * 24 / (CFG.dayLengthMinutes * 60) * (gameTime.fast ? CFG.fastForward : 1);
+  const dh = dt * 24 / (CFG.dayLengthMinutes * 60) * (gameTime.fast ? CFG.fastForward : 1);
+  gameTime.hour += dh;
   if (gameTime.hour >= 24) {
     gameTime.hour -= 24;
     gameTime.day++;
     gameTime.cal = calendarInfo(gameTime.day);
     drawMoon();
+    climate.dailyOffset = (Math.random() - 0.5) * 4; // some days are warmer than others
+    applySeason();
   }
+  updateClimate(dh);
 }
 
 // hour, sky color, light color, light intensity, ambient intensity, darkness (0 day .. 1 night)
@@ -1840,6 +1945,7 @@ const wellMat = mat(0x2a4a6a);
 wellMat.emissive.setHex(0x30ffc0);
 
 const skyA = new THREE.Color(), skyB = new THREE.Color(), lightDir = new THREE.Vector3();
+const cloudCol = new THREE.Color(), CLOUD_DAY = new THREE.Color(0x7c848e), CLOUD_NIGHT = new THREE.Color(0x14171d), FLASH = new THREE.Color(0xdde4ff);
 let darkness = 0;
 function updateSky() {
   const h = gameTime.hour, c = gameTime.cal;
@@ -1849,11 +1955,14 @@ function updateSky() {
   const lerp = (a, b) => a + (b - a) * t;
 
   skyA.setHex(A[1]).lerp(skyB.setHex(B[1]), t);
+  darkness = lerp(A[5], B[5]);
+  skyA.lerp(cloudCol.copy(CLOUD_DAY).lerp(CLOUD_NIGHT, darkness), climate.cloud * 0.9); // overcast
+  skyA.lerp(FLASH, climate.lightning * 0.7);
   scene.background.copy(skyA);
   scene.fog.color.copy(skyA);
   sun.color.setHex(A[2]).lerp(skyB.setHex(B[2]), t);
   darkness = lerp(A[5], B[5]);
-  hemi.intensity = lerp(A[4], B[4]);
+  hemi.intensity = lerp(A[4], B[4]) * (1 - 0.25 * climate.cloud) + climate.lightning * 2;
   hemi.color.setHex(0xe8f4ff).lerp(skyB.setHex(0x6070a0), darkness);
 
   // The sun crosses the sky east -> west. The moon trails it by its phase:
@@ -1869,16 +1978,20 @@ function updateSky() {
     lightDir.set(Math.cos(moonA) * 0.8, Math.max(0.2, moonHeight), 0.45);
     sun.intensity = moonHeight > 0 ? 0.1 + 0.35 * illum : 0.08;
   }
+  sun.intensity *= 1 - 0.7 * climate.cloud; // clouds hide the sun (and the moon)
   lightDir.normalize();
   sun.position.copy(player.pos).addScaledVector(lightDir, 70);
   sun.target.position.copy(player.pos);
 
   skyDome.position.copy(camera.position);
-  starMat.opacity = Math.max(0, darkness - 0.2) * 1.2;
+  starMat.opacity = Math.max(0, darkness - 0.2) * 1.2 * (1 - climate.cloud);
+  const thick = Math.max(climate.fog, climate.rain * 0.5, climate.snow * 0.6); // fog, rain and snow shorten the view
+  scene.fog.near = 90 - 82 * thick;
+  scene.fog.far = 260 - 200 * thick;
   moon.position.set(Math.cos(moonA) * 0.8, moonHeight, 0.45).normalize().multiplyScalar(400);
   moon.lookAt(camera.position);
   moon.visible = moonHeight > -0.05 && c.day !== 1;
-  moonMat.opacity = 0.35 + 0.65 * Math.min(1, darkness + 0.3); // pale in daylight
+  moonMat.opacity = (0.35 + 0.65 * Math.min(1, darkness + 0.3)) * (1 - 0.85 * climate.cloud); // pale in daylight
 
   // windows glow while people are home and awake; lanterns at night;
   // and on full-moon nights... the well
@@ -1888,40 +2001,320 @@ function updateSky() {
   wellMat.emissiveIntensity = c.fullMoon && darkness > 0.5 ? (c.midsummer ? 3 : 0.9) * darkness : 0;
 }
 
+
+// ============================================================
+//  WEATHER AND SEASONS — temperature, rain, snow, fog, festivals
+//  Try it: index.html?month=10&hour=11&weather=snow
+//  (month 0-12, day 1-28, hour 0-24, weather = clear/cloudy/rain/storm/snow/fog)
+// ============================================================
+const climate = { weather: 'clear', forced: false, hoursLeft: 4, cloud: 0, rain: 0, snow: 0, fog: 0, temp: 10,
+                  dailyOffset: 0, snowCover: 0, wetness: 0, lightning: 0, nextBolt: 4 };
+const MONTHS_PER_YEAR = CALENDAR.months.length;
+
+// Position in the year counted in months (0 .. 13): 3.5 = halfway through Highmoon
+function monthFloat() {
+  const c = gameTime.cal;
+  return c.month + (c.day - 1 + gameTime.hour / 24) / CALENDAR.daysPerMonth;
+}
+// Color from [[monthFloat, THREE.Color], ...] keys, looping over the year
+function seasonalColor(keys, m, out) {
+  const n = keys.length;
+  let i = n - 1;
+  while (i >= 0 && keys[i][0] > m) i--;
+  const a = keys[(i + n) % n], b = keys[(i + 1) % n];
+  const am = i < 0 ? a[0] - MONTHS_PER_YEAR : a[0], bm = i + 1 >= n ? b[0] + MONTHS_PER_YEAR : b[0];
+  return out.copy(a[1]).lerp(b[1], (m - am) / (bm - am));
+}
+// Temperature without the weather: month average (smoothed between months) + warm afternoons, cold nights
+function baseTemp() {
+  const m = monthFloat() - 0.5, i = Math.floor(m), t = m - i;
+  const a = MONTH_CLIMATE[(i + MONTHS_PER_YEAR) % MONTHS_PER_YEAR][1], b = MONTH_CLIMATE[(i + 1) % MONTHS_PER_YEAR][1];
+  return a + (b - a) * t + 5 * Math.cos((gameTime.hour - 15) / 24 * Math.PI * 2) + climate.dailyOffset;
+}
+// Rain turns to snow when it's freezing (and the other way around)
+function fixPrecipitation(w, temp) {
+  if ((w === 'rain' || w === 'storm') && temp < 1) return 'snow';
+  if (w === 'snow' && temp > 3) return 'rain';
+  return w;
+}
+function pickWeather() {
+  const entries = Object.entries(SEASONS[gameTime.cal.season].weather);
+  let r = Math.random() * entries.reduce((s, [, w]) => s + w, 0), w = entries[0][0];
+  for (const [key, weight] of entries) { if ((r -= weight) <= 0) { w = key; break; } }
+  climate.weather = fixPrecipitation(w, baseTemp());
+  climate.hoursLeft = 3 + Math.random() * 6;
+}
+// dh = game hours since the last update
+function updateClimate(dh) {
+  if (!climate.forced) {
+    if ((climate.hoursLeft -= dh) <= 0) pickWeather();
+    climate.weather = fixPrecipitation(climate.weather, climate.temp);
+  }
+  const W = WEATHER[climate.weather], k = 1 - Math.exp(-dh * 1.5); // changes over about an hour
+  for (const key of ['cloud', 'rain', 'snow', 'fog']) climate[key] += (W[key] - climate[key]) * k;
+  climate.temp += (baseTemp() + W.temp - climate.temp) * k;
+  // snow piles up while it snows, melts when it's warm (faster in the rain)
+  climate.snowCover += climate.snow * dh * 0.3;
+  if (climate.temp > 1) climate.snowCover -= (climate.temp - 1) * 0.03 * dh * (1 + climate.rain * 2);
+  climate.snowCover = THREE.MathUtils.clamp(climate.snowCover, 0, 1);
+  // wet ground after rain, drying faster when it's warm
+  climate.wetness += climate.rain > 0.1 ? climate.rain * dh * 0.8 : -dh * (0.06 + Math.max(0, climate.temp) * 0.01);
+  climate.wetness = THREE.MathUtils.clamp(climate.wetness, 0, 1);
+}
+
+// --- seasonal plants: flowers bloom, fruit ripens, gardens rest in winter ---
+const SEASONAL_KINDS = {
+  flower: [0.6, 7.6], cup: [0.6, 7.6], disc: [0.6, 7.6], center: [0.6, 7.6], sunHead: [3, 7.5],
+  stem: [0.3, 9], leaf: [0.3, 9], spike: [0.3, 9], fruit: [4, 8.5], crop: [0.8, 8.5],
+};
+const SEASONAL_COLORS = { ['bush:' + 0xe8862a]: [6, 9], ['bush:' + 0x8ab04a]: [1, 9] }; // pumpkins, cabbages
+function seasonalVisible(kind, color, m) {
+  const range = SEASONAL_COLORS[kind + ':' + color] ?? SEASONAL_KINDS[kind];
+  return !range || (m >= range[0] && m < range[1]);
+}
+
+// --- materials that change with the season, snow and rain ---
+const SNOW_WHITE = new THREE.Color(0xf2f5fa);
+const tinted = [];
+function tint(m, snow, wet, keys = null) {
+  tinted.push({ m, base: m.color.clone(), cur: m.color.clone(), snow, wet,
+                keys: keys && keys.map(([mf, hex]) => [mf, new THREE.Color(hex)]) });
+}
+tint(mat(0x7cb35a, 0, 'ground'), 0.92, 0.2,   // grass: fresh in spring, dry in late summer, dull in winter
+  [[0.5, 0x7cb35a], [3.5, 0x86b850], [5.5, 0x9ab04a], [7.5, 0xa8a050], [9.2, 0x8a9468], [12.5, 0x86a060]]);
+tint(mat(0xb8ab94, 0, 'ground'), 0.85, 0.35);  // plaza
+tint(mat(0xa58a62, 0, 'ground'), 0.8, 0.4);    // roads (mud!)
+for (const c of new Set([...ROOF_COLORS, 0x55606e])) tint(mat(c, 0, 'roof'), 0.95, 0.25);
+for (const c of [...GREENS, 0x3f8f4a, 0x357a3f, 0x4a9a4a]) tint(mat(c, 0, 'foliage'), 0.55, 0);
+for (const c of [...GREENS, 0x2f6f2f]) tint(mat(c, 0, 'bush'), 0.5, 0);
+for (const T of Object.values(TREES)) tint(mat(T.leaf, 0, 'canopy'), 0.45, 0, T.keys);
+
+function applySeason() {
+  const m = monthFloat();
+  for (const { kind, color, mesh } of instancedMeshes) mesh.visible = seasonalVisible(kind, color, m);
+  for (const e of tinted) { if (e.keys) seasonalColor(e.keys, m, e.cur); else e.cur.copy(e.base); }
+}
+
+// --- rain and snow: particles in a box that follows the player ---
+const FALL_BOX = 44, FALL_TOP = 24, RAIN_N = 1500, SNOW_N = 1800;
+function makeFall(n) {
+  const p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    p[i * 3] = (Math.random() - 0.5) * FALL_BOX; p[i * 3 + 1] = Math.random() * FALL_TOP; p[i * 3 + 2] = (Math.random() - 0.5) * FALL_BOX;
+  }
+  return p;
+}
+const rainDrops = makeFall(RAIN_N), snowFlakes = makeFall(SNOW_N);
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RAIN_N * 6), 3));
+const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xb4c4d8, transparent: true, opacity: 0.5 }));
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SNOW_N * 3), 3));
+const snowPoints = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.11, transparent: true, opacity: 0.95 }));
+for (const o of [rainLines, snowPoints]) { o.frustumCulled = false; o.visible = false; scene.add(o); }
+
+// keeps a particle inside the box around (cx, cz)
+const wrap = (v, c) => v - c > FALL_BOX / 2 ? v - FALL_BOX : v - c < -FALL_BOX / 2 ? v + FALL_BOX : v;
+function updateFall(dt, time) {
+  const cx = player.pos.x, cz = player.pos.z;
+  const nRain = Math.floor(RAIN_N * Math.min(1, climate.rain * 1.2));
+  rainLines.visible = nRain > 20;
+  if (rainLines.visible) {
+    const out = rainGeo.attributes.position.array;
+    for (let i = 0; i < nRain; i++) {
+      const j = i * 3;
+      rainDrops[j + 1] -= 20 * dt;
+      if (rainDrops[j + 1] < 0) rainDrops[j + 1] += FALL_TOP;
+      const x = wrap(rainDrops[j], cx), z = wrap(rainDrops[j + 2], cz), y = rainDrops[j + 1];
+      rainDrops[j] = x; rainDrops[j + 2] = z;
+      out.set([x, y, z, x + 0.06, y + 0.7, z], i * 6);
+    }
+    rainGeo.setDrawRange(0, nRain * 2);
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+  const nSnow = Math.floor(SNOW_N * Math.min(1, climate.snow * 1.2));
+  snowPoints.visible = nSnow > 20;
+  if (snowPoints.visible) {
+    const out = snowGeo.attributes.position.array;
+    for (let i = 0; i < nSnow; i++) {
+      const j = i * 3;
+      snowFlakes[j + 1] -= 1.6 * dt;
+      if (snowFlakes[j + 1] < 0) snowFlakes[j + 1] += FALL_TOP;
+      snowFlakes[j] = wrap(snowFlakes[j], cx); snowFlakes[j + 2] = wrap(snowFlakes[j + 2], cz);
+      out[j] = snowFlakes[j] + Math.sin(time * 0.9 + i) * 0.4;
+      out[j + 1] = snowFlakes[j + 1];
+      out[j + 2] = snowFlakes[j + 2] + Math.cos(time * 0.7 + i * 1.3) * 0.4;
+    }
+    snowGeo.setDrawRange(0, nSnow);
+    snowGeo.attributes.position.needsUpdate = true;
+  }
+}
+
+// --- chimney smoke when it's cold (and at mealtimes); the forge smokes while it works ---
+const SMOKE_PER = 8;
+const smokeGeo = new THREE.BufferGeometry();
+smokeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CHIMNEYS.length * SMOKE_PER * 3), 3));
+const smoke = new THREE.Points(smokeGeo, new THREE.PointsMaterial({ color: 0xd0d0d0, size: 0.9, transparent: true, opacity: 0.4, depthWrite: false }));
+smoke.frustumCulled = false;
+scene.add(smoke);
+function updateSmoke(time) {
+  const h = gameTime.hour, out = smokeGeo.attributes.position.array;
+  const homeFires = climate.temp < 14 || (h >= 6 && h < 8) || (h >= 18 && h < 20.5);
+  const forgeFire = h >= 7 && h < 19 && !gameTime.cal.restDay;
+  CHIMNEYS.forEach((c, j) => {
+    const on = c.forge ? forgeFire : homeFires;
+    for (let k = 0; k < SMOKE_PER; k++) {
+      const i = (j * SMOKE_PER + k) * 3;
+      if (!on) { out[i + 1] = -50; continue; }
+      const age = (time * 0.16 + k / SMOKE_PER + j * 0.37) % 1;
+      out[i] = c.x + age * 1.8 + Math.sin(time + k) * 0.15;
+      out[i + 1] = c.y + age * 5;
+      out[i + 2] = c.z + age * 0.6;
+    }
+  });
+  smokeGeo.attributes.position.needsUpdate = true;
+}
+
+// --- festival bonfire in the plaza ---
+const bonfire = new THREE.Group();
+bonfire.position.set(0, 0, -7.5);
+bonfire.visible = false;
+scene.add(bonfire);
+for (let i = 0; i < 5; i++) {
+  const log = add(bonfire, box(0.25, 0.25, 1.6), 0x5a3d26, 0, 0.2, 0);
+  log.rotation.y = i * Math.PI / 5;
+}
+const flameMat = new THREE.MeshStandardMaterial({ color: 0xffa030, emissive: 0xff6010, emissiveIntensity: 2, flatShading: true });
+const flames = [[0, 0, 1.5], [0.3, 0.2, 1], [-0.25, -0.2, 1.1], [0.05, 0.3, 0.8]].map(([x, z, s]) => {
+  const f = new THREE.Mesh(new THREE.ConeGeometry(0.45 * s, 1.4 * s, 6), flameMat);
+  f.position.set(x, 0.3 + 0.7 * s, z);
+  bonfire.add(f);
+  return f;
+});
+const fireLight = new THREE.PointLight(0xff8a3a, 0, 24, 1.5); // always in the scene (no shader rebuilds)
+fireLight.position.set(0, 1.8, -7.5);
+scene.add(fireLight);
+function updateBonfire(time) {
+  const f = gameTime.cal.festival, h = gameTime.hour;
+  const on = !!f && f.bonfire && h >= f.from - 0.5 && h < f.to && climate.rain < 0.5;
+  bonfire.visible = on;
+  fireLight.intensity = on ? (2 + 4 * darkness) * (0.85 + 0.15 * Math.sin(time * 17)) : 0;
+  if (on) flames.forEach((m, i) => { m.scale.y = 1 + 0.25 * Math.sin(time * 11 + i * 2); m.rotation.y = time * (i % 2 ? 1 : -1); });
+}
+
+function updateWeather(dt, time) {
+  updateFall(dt, time);
+  // lightning in storms
+  if (climate.weather === 'storm' && climate.rain > 0.6 && (climate.nextBolt -= dt) <= 0) {
+    climate.lightning = 1;
+    climate.nextBolt = 4 + Math.random() * 10;
+  }
+  climate.lightning *= Math.exp(-dt * 7);
+  // snow on roofs, grass and trees; wet, darker ground after rain
+  for (const e of tinted) {
+    e.m.color.copy(e.cur).lerp(SNOW_WHITE, climate.snowCover * e.snow).multiplyScalar(1 - climate.wetness * e.wet);
+  }
+  updateSmoke(time);
+  updateBonfire(time);
+}
+
+// --- start: URL options for exploring (?month=10&day=3&hour=14&weather=snow), then today's weather ---
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('month') || q.has('day')) {
+    gameTime.day = THREE.MathUtils.clamp(+q.get('month') || 0, 0, MONTHS_PER_YEAR - 1) * CALENDAR.daysPerMonth
+                 + THREE.MathUtils.clamp((+q.get('day') || 1) - 1, 0, CALENDAR.daysPerMonth - 1);
+    gameTime.cal = calendarInfo(gameTime.day);
+    drawMoon();
+  }
+  if (q.has('hour')) gameTime.hour = THREE.MathUtils.clamp(+q.get('hour') || 0, 0, 23.99);
+  climate.dailyOffset = (Math.random() - 0.5) * 4;
+  pickWeather();
+  if (WEATHER[q.get('weather')]) { climate.weather = q.get('weather'); climate.forced = true; }
+  const W = WEATHER[climate.weather];
+  Object.assign(climate, { cloud: W.cloud, rain: W.rain, snow: W.snow, fog: W.fog, temp: baseTemp() + W.temp });
+  climate.snowCover = climate.weather === 'snow' ? 0.8 : MONTH_CLIMATE[gameTime.cal.month][1] <= 0 ? 0.7 : 0;
+  climate.wetness = W.rain > 0.3 ? 0.8 : 0;
+  applySeason();
+}
+
 // ============================================================
 //  DAILY ROUTINES — where each NPC wants to be right now:
 //  'work' | 'home' | 'tavern' | 'chapel' | 'plaza'
 // ============================================================
 function desiredPlace(n) {
-  const h = gameTime.hour, c = gameTime.cal, d = n.def;
+  const h = gameTime.hour, c = gameTime.cal, d = n.def, w = climate;
   const at = (a, b) => h >= a && h < b;
   const curfew = c.newMoon ? 20 : 23;                         // moonless nights: folk bar their doors early
   const goesOut = d.social || (c.fullMoon && d.moonStruck);   // full moon: the inn gets busy
   const evening = (from) => (h >= from && h < curfew && goesOut) ? 'tavern' : 'home';
   const service = c.restDay && at(9, 11);                     // Lightsday morning: everyone to the chapel
+  const storm = w.weather === 'storm' && w.rain > 0.5;
+  const wet = w.rain > 0.35 || w.snow > 0.45;                 // proper rain or snowfall
+  const deepSnow = w.snowCover > 0.6;
+  const shelter = () => d.social ? 'tavern' : 'home';
+  const fest = c.festival && at(c.festival.from, c.festival.to) && !storm; // the whole village gathers
 
   switch (d.schedule) {
-    case 'guard':     return 'work';
+    case 'guard':     return 'work';                          // rain or shine
     case 'innkeeper': return h >= 9 || h < 1 ? 'work' : 'home';
-    case 'priest':    return at(6, 21) ? 'work' : 'home';
-    case 'bard':      return at(10, 18) ? 'work' : at(18, 24) ? 'tavern' : 'home';
-    case 'watcher':   // Granny Agna keeps watch on the well on full-moon nights
+    case 'priest':    if (fest) return 'plaza'; return at(6, 21) ? 'work' : 'home';
+    case 'bard':
+      if (fest) return 'plaza';
+      if (wet || storm) return at(10, 24) ? 'tavern' : 'home'; // plays indoors when it rains
+      return at(10, 18) ? 'work' : at(18, 24) ? 'tavern' : 'home';
+    case 'watcher':   // Granny Agna keeps watch on the well on full-moon nights (not even a storm stops her)
       if (c.fullMoon && (h >= 21 || h < 2)) return 'work';
+      if (fest) return 'plaza';
       if (service) return 'chapel';
+      if (wet || storm || w.temp < -4) return 'home';
       return at(8, 12) || at(14, 19) ? 'work' : 'home';
-    case 'merchant':  // the market is closed on Lightsday
-      if (c.restDay) return service ? 'chapel' : at(11, 18) ? 'plaza' : evening(18);
-      return at(8, 18) ? 'work' : evening(18);
-    case 'worker': {
-      const [start, end] = d.hours ?? [7, 17.5];
-      if (service) return 'chapel';
-      if (c.restDay) return at(11, 17) ? 'work' : evening(17);   // a day for the garden, not the job
-      return at(start, end) ? 'work' : evening(end);
+    case 'merchant': { // the market is closed on Lightsday, in storms, and early on bitter days
+      if (fest) return 'plaza';
+      if (c.restDay) return service ? 'chapel' : at(11, 18) && !wet ? 'plaza' : evening(18);
+      if (storm) return shelter();
+      const close = deepSnow || w.temp < -6 ? 15 : 18;
+      return at(8, close) ? 'work' : evening(close);
     }
-    case 'elder':     if (service) return 'chapel'; return at(8, 12) || at(14, 19) ? 'work' : 'home'; // naps after lunch
-    case 'teen':      if (service) return 'chapel'; return at(7, 18) ? 'work' : at(18, Math.min(21.5, curfew)) ? 'plaza' : 'home';
-    case 'child':     if (service) return 'chapel'; return at(7.5, c.newMoon ? 18 : 19.5) ? 'work' : 'home';
-    default:          return at(8, 20) ? 'work' : 'home';      // wanderers
+    case 'worker': {
+      if (fest) return 'plaza';
+      if (service) return 'chapel';
+      if (storm) return shelter();
+      const job = d.profession, bySeason = JOB_SEASONS[job];
+      const hours = bySeason && c.season in bySeason ? bySeason[c.season] : d.hours ?? [7, 17.5];
+      if (!hours) return evening(17);                           // nothing to do this season
+      if (c.restDay) return at(11, 17) && !wet ? 'work' : evening(17); // a day for the garden, not the job
+      const [start, end] = hours;
+      if (!at(start, end)) return evening(end);
+      const indoor = INDOOR_JOBS.includes(job);
+      if (wet && indoor) return 'home';                         // working by the fire
+      if (w.rain > 0.6 || w.snow > 0.6 || (deepSnow && job !== 'woodcutter')) {
+        return h >= 14 && goesOut ? 'tavern' : 'home';          // rainy afternoons fill the tavern
+      }
+      if (!indoor && w.temp > 28 && at(12, 15)) return 'home';  // too hot: siesta
+      return 'work';
+    }
+    case 'elder':
+      if (fest) return 'plaza';
+      if (service) return 'chapel';
+      if (wet || storm || deepSnow || w.temp < -2 || w.temp > 29) return 'home';
+      return at(8, 12) || at(14, 19) ? 'work' : 'home';         // naps after lunch
+    case 'teen':
+      if (fest) return 'plaza';
+      if (service) return 'chapel';
+      if (storm || w.rain > 0.35) return 'home';
+      if (w.snowCover > 0.3 && w.snow < 0.6 && at(9, 17)) return 'plaza'; // snowball fights
+      return at(7, 18) ? 'work' : at(18, Math.min(21.5, curfew)) ? 'plaza' : 'home';
+    case 'child':
+      if (fest) return h < 21.5 ? 'plaza' : 'home';
+      if (service) return 'chapel';
+      if (storm || w.rain > 0.3 || w.temp < -8) return 'home';
+      if (w.snowCover > 0.3 && at(9, 16.5)) return 'plaza';
+      return at(7.5, c.newMoon ? 18 : 19.5) ? 'work' : 'home';
+    default:          // wanderers
+      if (fest) return 'plaza';
+      if (storm || wet) return 'home';
+      return at(8, 20) ? 'work' : 'home';
   }
 }
 
@@ -2034,7 +2427,7 @@ function updateNPC(n, dt, time) {
   const toPX = player.pos.x - n.pos.x, toPZ = player.pos.z - n.pos.z;
   const playerDist = Math.hypot(toPX, toPZ);
   const boost = gameTime.fast ? 3 : 1; // walk faster while time is fast-forwarded
-  let dirX = 0, dirZ = 0, face = null, speed = (n.def.speed ?? 1.4) * boost;
+  let dirX = 0, dirZ = 0, face = null, speed = (n.def.speed ?? 1.4) * boost * (climate.snowCover > 0.5 ? 0.8 : 1);
   const traveling = n.route.length > 0;
 
   if (talking) face = Math.atan2(toPX, toPZ);
@@ -2123,11 +2516,23 @@ const oneOf = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function contextLine(n) {
   const h = gameTime.hour, c = gameTime.cal, night = h >= 21 || h < 5;
   if (n.def.schedule === 'watcher' && c.fullMoon && night) return 'Look at the water, child. Look! I told them. I told them all.';
+  const f = c.festival, w = climate, kid = ['child', 'teen'].includes(n.def.schedule);
+  if (f && h >= f.from - 4 && h < f.to) return f.line;
   if (night) {
     if (c.newMoon) return 'No moon tonight. Folk here bar their doors on moonless nights. You should too.';
     if (c.fullMoon) return 'Full moon tonight. Have you looked at the well? Go on. Look.';
     return oneOf(["It's late, traveler. Only the inn and the guards keep these hours.", 'Quiet night. I like it when the village sleeps.']);
   }
+  if (Math.random() < 0.7) {
+    if (w.weather === 'storm' && w.rain > 0.5) return oneOf(WEATHER_LINES.storm);
+    if (w.rain > 0.3) return oneOf(WEATHER_LINES.rain);
+    if (w.snow > 0.3 || w.snowCover > 0.4) return oneOf(kid ? WEATHER_LINES.snowKid : WEATHER_LINES.snow);
+    if (w.fog > 0.6) return oneOf(WEATHER_LINES.fog);
+    if (w.temp > 27) return oneOf(WEATHER_LINES.hot);
+    if (w.temp < -3) return oneOf(WEATHER_LINES.cold);
+  }
+  const work = SEASON_WORK[n.def.profession]?.[c.season];
+  if (work && n.placeKey === 'work' && Math.random() < 0.6) return work;
   if (n.placeKey === 'chapel') return oneOf(['Blessed Lightsday to you.', 'Brother Aldric is long-winded today. Shh.']);
   if (n.placeKey === 'tavern') return oneOf(['A drink after a long day. Nothing better.', "Hilda's ale tastes better every year. Or I get older."]);
   if (c.restDay) return 'Blessed Lightsday. No work today, thank the Light.';
@@ -2387,12 +2792,16 @@ function updateCamera(dt) {
 // ============================================================
 const tmp = new THREE.Vector3();
 const clockEl = document.getElementById('clock');
-let lastClockText = '';
+let lastClockText = '', lastWeatherText = '';
+const weatherEl = document.getElementById('weather');
 const MAX_LABELS = 6;
 function updateUI() {
   const c = gameTime.cal, hh = Math.floor(gameTime.hour), mm = Math.floor((gameTime.hour % 1) * 60);
   const text = `${MOON_ICONS[Math.round(c.phase * 8) % 8]} ${c.phaseName} · ${c.weekdayName}, ${ordinal(c.day)} of ${c.monthName}, Year ${c.year} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}${gameTime.fast ? ' ⏩' : ''}`;
   if (text !== lastClockText) { clockEl.textContent = text; lastClockText = text; }
+  const S = SEASONS[c.season], W = WEATHER[climate.weather];
+  const wText = `${S.icon} ${S.label} · ${W.icon} ${W.label} · ${Math.round(climate.temp)}°C${c.festival ? ' · 🎉 ' + c.festival.name : ''}`;
+  if (wText !== lastWeatherText) { weatherEl.textContent = wText; lastWeatherText = wText; }
 
   const labelled = new Set(npcs.filter(isVisible)
     .map(n => [n, player.pos.distanceTo(n.pos)]).sort((a, b) => a[1] - b[1]).slice(0, MAX_LABELS).map(([n]) => n));
@@ -2430,6 +2839,7 @@ renderer.setAnimationLoop(() => {
   updateDialogue(dt);
   updateCamera(dt);
   updateSky();
+  updateWeather(dt, time);
   renderer.render(scene, camera);
   updateUI();
 });
