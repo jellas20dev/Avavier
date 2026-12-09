@@ -227,7 +227,7 @@ const NPCS = [
     ],
   },
   {
-    name: 'Pip', role: 'Kid', behavior: 'wander', home: [0, 0], radius: 10, speed: 3,
+    name: 'Pip', role: 'Kid', behavior: 'wander', home: [0, 0], radius: 15, speed: 3,
     look: { skin: 0xf1c27d, shirt: 0xd8a03a, pants: 0x4a3a2a, hair: 0xb5651d, scale: 0.65 },
     dialogue: [
       ['Wanna play tag? You\'re it!', '...You\'re really slow.'],
@@ -235,24 +235,24 @@ const NPCS = [
     ],
   },
   {
-    name: 'Lise', role: 'Villager', behavior: 'wander', home: [0, 0], radius: 10,
+    name: 'Lise', role: 'Villager', behavior: 'wander', home: [0, 0], radius: 15,
     look: { skin: 0xe8c39e, shirt: 0x8aa04a, hair: 0x3a2a1a, dress: true },
     dialogue: [['Lovely day for the market, isn\'t it?']],
   },
   {
-    name: 'Finn', role: 'Bard', behavior: 'wander', home: [0, 0], radius: 10, speed: 1.2,
+    name: 'Finn', role: 'Bard', behavior: 'wander', home: [0, 0], radius: 15, speed: 1.2,
     look: { skin: 0xf1c27d, shirt: 0xa03a3a, pants: 0xd8a03a, hair: 0xd9b36a, hat: 'cap', hatColor: 0x2a6a4a },
     dialogue: [
       ['Shall I sing you a ballad? The Lay of the Twice-Blooming Orchard?', 'No? Your loss.'],
     ],
   },
   {
-    name: 'Bert', role: 'Villager', behavior: 'wander', home: [30, 0], radius: 6, speed: 2,
+    name: 'Bert', role: 'Villager', behavior: 'wander', home: [52, 0], radius: 8, speed: 2,
     look: { skin: 0xd9a066, shirt: 0x6a6a5a, pants: 0x3a3a3a, hair: 0x2a1a10, beard: 0x2a1a10 },
     dialogue: [['Can\'t stop, I\'m late for... something. I\'ll remember on the way.']],
   },
   {
-    name: 'Wim', role: 'Farmer', behavior: 'wander', home: [-17, 17], radius: 2.5, speed: 1.2,
+    name: 'Wim', role: 'Farmer', behavior: 'wander', home: [-26, 26], radius: 3.5, speed: 1.2,
     look: { skin: 0xc68642, shirt: 0x9a8a5a, pants: 0x5a4a3a, hat: 'wide', hatColor: 0xd9c27a },
     dialogue: [
       ['Hay won\'t stack itself.', 'Have you seen my goat? Brown, one horn, terrible temper.'],
@@ -274,15 +274,15 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const skyColor = 0xa8d8ff;
 scene.background = new THREE.Color(skyColor);
-scene.fog = new THREE.Fog(skyColor, 60, 170);
+scene.fog = new THREE.Fog(skyColor, 90, 260);
 
-const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 700);
 
 scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x5a7a3a, 0.9));
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 100 });
+Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 150 });
 scene.add(sun, sun.target);
 
 addEventListener('resize', () => {
@@ -376,16 +376,96 @@ function turnToward(obj, angle, t) {
 }
 
 // ============================================================
-//  WORLD: GROUND, PLAZA, ROADS
+//  WORLD LAYOUT (change these to resize the village)
 // ============================================================
-const PLAZA_RADIUS = 13;
+const PLAZA_RADIUS = 20;
+const ROAD_WIDTH = 6, ROAD_LENGTH = 110;
+const LOT_OFFSET = 14;                // distance from road center to house center
+const LOT_DISTANCES = [36, 58, 80];   // where houses sit along each road
+const GATE_Z = 96;                    // village gate on the south road
+const tmpV = new THREE.Vector3();
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x7cb35a));
+// ============================================================
+//  SMALL DECORATIONS (flowers, bushes, crops)
+//  Drawn with instancing: thousands of copies cost about one mesh each
+// ============================================================
+const INSTANCE_GEOS = {
+  flower: new THREE.IcosahedronGeometry(0.11, 0),
+  leaf:   new THREE.IcosahedronGeometry(0.17, 0),
+  bush:   new THREE.IcosahedronGeometry(1, 0),
+  crop:   new THREE.ConeGeometry(0.18, 0.45, 5),
+};
+const instanceData = new Map();
+const dummy = new THREE.Object3D();
+function scatter(kind, color, x, y, z, s = 1) {
+  const key = kind + ':' + color;
+  if (!instanceData.has(key)) instanceData.set(key, { kind, color, matrices: [] });
+  dummy.position.set(x, y, z);
+  dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+  dummy.scale.setScalar(s);
+  dummy.updateMatrix();
+  instanceData.get(key).matrices.push(dummy.matrix.clone());
+}
+function buildInstances() {
+  for (const { kind, color, matrices } of instanceData.values()) {
+    const m = new THREE.InstancedMesh(INSTANCE_GEOS[kind], mat(color), matrices.length);
+    matrices.forEach((mx, i) => m.setMatrixAt(i, mx));
+    m.castShadow = kind === 'bush';
+    m.receiveShadow = true;
+    scene.add(m);
+  }
+}
+
+const FLOWER_COLORS = [0xe84a5f, 0xffd166, 0xf6f6f6, 0xb565d8, 0xff8c42, 0x5fa8ff, 0xff7eb6];
+const GREENS = [0x3f7a3a, 0x4a8a3f, 0x356b30];
+
+// A flower bed (or a stone planter, with height/color). Returns its base mesh.
+function flowerBed(parent, x, z, w, d, { height = 0.25, color = 0x5a3d26, colors } = {}) {
+  const base = add(parent, box(w, height, d), color, x, height / 2, z);
+  const cs = colors ?? [pick(FLOWER_COLORS), pick(FLOWER_COLORS)];
+  parent.updateMatrixWorld(true);
+  for (let fx = -w / 2 + 0.22; fx <= w / 2 - 0.15; fx += 0.36) {
+    for (let fz = -d / 2 + 0.22; fz <= d / 2 - 0.15; fz += 0.36) {
+      const p = parent.localToWorld(tmpV.set(x + fx + (rand() - 0.5) * 0.12, height, z + fz + (rand() - 0.5) * 0.12));
+      scatter('leaf', pick(GREENS), p.x, p.y + 0.1, p.z, 0.8 + rand() * 0.5);
+      if (rand() < 0.8) scatter('flower', pick(cs), p.x, p.y + 0.26 + rand() * 0.08, p.z, 0.8 + rand() * 0.5);
+    }
+  }
+  return base;
+}
+
+// A straight hedge or wooden fence (axis-aligned, in the parent's local space). Blocks characters.
+function boundary(parent, x1, z1, x2, z2, hedge, fenceColor = 0xd8cfb8) {
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  if (len < 0.3) return;
+  const alongX = Math.abs(x2 - x1) > Math.abs(z2 - z1);
+  const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+  if (hedge) {
+    addCollider(add(parent, alongX ? box(len, 0.9, 0.6) : box(0.6, 0.9, len), pick(GREENS), cx, 0.45, cz));
+    return;
+  }
+  const n = Math.max(1, Math.round(len / 1.2));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    add(parent, box(0.14, 1.0, 0.14), fenceColor, x1 + (x2 - x1) * t, 0.5, z1 + (z2 - z1) * t);
+  }
+  for (const y of [0.35, 0.75]) add(parent, alongX ? box(len, 0.1, 0.07) : box(0.07, 0.1, len), fenceColor, cx, y, cz);
+  const hit = new THREE.Mesh(alongX ? box(len, 1.0, 0.25) : box(0.25, 1.0, len));
+  hit.position.set(cx, 0.5, cz);
+  hit.visible = false; // invisible collision box
+  parent.add(hit);
+  addCollider(hit);
+}
+
+// ============================================================
+//  GROUND, PLAZA, ROADS
+// ============================================================
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), mat(0x7cb35a));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA_RADIUS, 40), mat(0xb8ab94));
+const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA_RADIUS, 48), mat(0xb8ab94));
 plaza.rotation.x = -Math.PI / 2;
 plaza.position.y = 0.03;
 plaza.receiveShadow = true;
@@ -394,10 +474,10 @@ scene.add(plaza);
 // 4 dirt roads leaving the plaza: north, south, east, west
 const ROADS = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 for (const [dx, dz] of ROADS) {
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(4, 60), mat(0xa58a62));
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WIDTH, ROAD_LENGTH), mat(0xa58a62));
   road.rotation.x = -Math.PI / 2;
   road.rotation.z = Math.atan2(dx, dz);
-  road.position.set(dx * 30, 0.02, dz * 30);
+  road.position.set(dx * ROAD_LENGTH / 2, 0.02, dz * ROAD_LENGTH / 2);
   road.receiveShadow = true;
   scene.add(road);
 }
@@ -410,164 +490,208 @@ const ROOF_COLORS = [0x8a3b2e, 0x6e4b3a, 0xb59a5a, 0x55606e, 0x7a4a2e];
 const SHUTTER_COLORS = [0x4a7a4a, 0x8a3b2e, 0x3b5a8a, 0x6b4a2b];
 const BEAM = 0x5a3d26, GLASS = 0x2f3e52, DOOR = 0x6b4226, STONE = 0x8a8580, WOOD = 0x8b5a2b;
 
-// Timber-frame house. `facing` = direction the front door looks at ([x, z])
+// Timber-frame house. `facing` = direction the front door looks at ([x, z]).
+// Local space: front door at +Z, so gardens etc. can be added to the returned group.
 function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimney = true }) {
   const g = new THREE.Group();
-  const walls = add(g, box(w, h, d), wall, 0, h / 2, 0);
-
-  // timber beams: corners + horizontal bands
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, box(0.2, h, 0.2), BEAM, sx * w / 2, h / 2, sz * d / 2);
-  add(g, box(w + 0.06, 0.16, d + 0.06), BEAM, 0, h - 0.08, 0);
-  add(g, box(w + 0.06, 0.16, d + 0.06), BEAM, 0, twoStory ? h * 0.5 : 2.15, 0);
-
-  // door + windows
-  add(g, box(1, 1.8, 0.1), DOOR, 0, 0.9, d / 2 + 0.04);
-  const shutter = pick(SHUTTER_COLORS);
-  const addWindow = (wx, wy) => {
-    add(g, box(0.7, 0.7, 0.06), GLASS, wx, wy, d / 2 + 0.03);
-    add(g, box(0.28, 0.7, 0.06), shutter, wx - 0.5, wy, d / 2 + 0.04);
-    add(g, box(0.28, 0.7, 0.06), shutter, wx + 0.5, wy, d / 2 + 0.04);
-  };
-  if (w >= 4.4) { addWindow(-w * 0.3, 1.3); addWindow(w * 0.3, 1.3); }
-  if (twoStory) for (const wx of [-w / 3, 0, w / 3]) addWindow(wx, h * 0.73);
-  for (const sx of [-1, 1]) add(g, box(0.06, 0.7, 0.7), GLASS, sx * (w / 2 + 0.03), 1.3, 0);
-
-  // roof
-  const roofH = w * 0.42;
-  const roofMesh = add(g, prismGeo(w + 0.7, roofH, d + 0.6), roof, 0, h, 0);
-  if (chimney) add(g, box(0.5, 1.6, 0.5), STONE, w * 0.22, h + roofH * 0.35 + 0.8, -d * 0.2);
-
   g.position.set(x, 0, z);
   g.rotation.y = Math.atan2(facing[0], facing[1]);
   scene.add(g);
+
+  const walls = add(g, box(w, h, d), wall, 0, h / 2, 0);
+
+  // timber beams: corners + horizontal bands
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, box(0.3, h, 0.3), BEAM, sx * w / 2, h / 2, sz * d / 2);
+  add(g, box(w + 0.08, 0.22, d + 0.08), BEAM, 0, h - 0.11, 0);
+  add(g, box(w + 0.08, 0.22, d + 0.08), BEAM, 0, twoStory ? h * 0.5 : 2.9, 0);
+
+  // door (with frame) + windows (with shutters and sills)
+  add(g, box(1.6, 2.6, 0.1), BEAM, 0, 1.3, d / 2 + 0.03);
+  add(g, box(1.3, 2.4, 0.12), DOOR, 0, 1.2, d / 2 + 0.05);
+  const shutter = pick(SHUTTER_COLORS);
+  const frontWindow = (wx, wy) => {
+    add(g, box(1, 1, 0.06), GLASS, wx, wy, d / 2 + 0.03);
+    add(g, box(0.4, 1, 0.06), shutter, wx - 0.72, wy, d / 2 + 0.05);
+    add(g, box(0.4, 1, 0.06), shutter, wx + 0.72, wy, d / 2 + 0.05);
+    add(g, box(1.2, 0.1, 0.22), BEAM, wx, wy - 0.55, d / 2 + 0.1);
+  };
+  const sideWindow = (sx, wz, wy) => add(g, box(0.06, 1, 1), GLASS, sx * (w / 2 + 0.03), wy, wz);
+  for (const sx of [-1, 1]) frontWindow(sx * w * 0.3, 1.6);
+  if (twoStory) for (const wx of [-w / 3, 0, w / 3]) frontWindow(wx, h * 0.73);
+  for (const sx of [-1, 1]) for (const wz of [-d / 4, d / 4]) {
+    sideWindow(sx, wz, 1.6);
+    if (twoStory) sideWindow(sx, wz, h * 0.73);
+  }
+
+  // roof + chimney
+  const roofH = w * 0.4;
+  const roofMesh = add(g, prismGeo(w + 1, roofH, d + 0.8), roof, 0, h, 0);
+  if (chimney) add(g, box(0.7, 2.4, 0.7), STONE, w * 0.22, h + roofH * 0.35 + 1.2, -d * 0.2);
+
   addCollider(walls);
   camBlockers.push(walls, roofMesh);
   return g;
 }
 
-// Houses along the 4 roads, facing the road
+// Front yard, flower beds, hedge or fence, side tree and vegetable patch behind the house
+function addGarden(g, w, d, yard) {
+  const L = w + 5, front = d / 2 + yard - 0.4;
+  const hedge = rand() < 0.5;
+
+  add(g, box(1.4, 0.04, yard), 0xc9bca0, 0, 0.03, d / 2 + yard / 2); // stone path to the road
+  const bw = w / 2 - 1.3;
+  for (const sx of [-1, 1]) flowerBed(g, sx * (1.1 + bw / 2), d / 2 + 0.6, bw, 0.9);
+
+  boundary(g, -L / 2, front, -1.1, front, hedge); // front, with a gap for the path
+  boundary(g, 1.1, front, L / 2, front, hedge);
+  for (const sx of [-1, 1]) boundary(g, sx * L / 2, 0, sx * L / 2, front, hedge);
+
+  g.updateMatrixWorld(true);
+  for (const sx of [-1, 1]) {
+    const s = 0.6 + rand() * 0.4, p = g.localToWorld(tmpV.set(sx * (L / 2 - 1.1), 0, front - 1.1));
+    scatter('bush', pick(GREENS), p.x, s * 0.6, p.z, s);
+  }
+
+  // side yard: a small round tree or a big flower bed
+  const sx = (rand() < 0.5 ? -1 : 1) * (w / 2 + 1.3);
+  if (rand() < 0.6) {
+    addCollider(add(g, box(0.3, 1.8, 0.3), 0x6b4a2b, sx, 0.9, d / 2 + 2.2));
+    add(g, new THREE.IcosahedronGeometry(1.2, 0), pick(GREENS), sx, 2.4, d / 2 + 2.2);
+  } else flowerBed(g, sx, d / 2 + 2.4, 1.6, 2.4);
+
+  // vegetable patch behind the house
+  if (rand() < 0.7) {
+    for (let i = 0; i < 3; i++) {
+      const rz = -d / 2 - 1.2 - i * 0.9;
+      add(g, box(w * 0.6, 0.18, 0.5), 0x5a3d26, 0, 0.09, rz);
+      const crop = pick([0x5a9a3a, 0x7ab04a, 0x8a9a2a]);
+      for (let cx = -w * 0.3 + 0.3; cx <= w * 0.3 - 0.3; cx += 0.5) {
+        const p = g.localToWorld(tmpV.set(cx, 0, rz));
+        scatter('crop', crop, p.x, 0.4, p.z, 0.7 + rand() * 0.4);
+      }
+    }
+  }
+}
+
+// Houses along the 4 roads, facing the road, each on its own lot
 for (const [dx, dz] of ROADS) {
-  for (const dist of [20, 30, 40]) {
+  for (const dist of LOT_DISTANCES) {
     for (const side of [-1, 1]) {
       const px = -dz * side, pz = dx * side;  // perpendicular to the road
-      makeHouse({
-        x: dx * dist + px * 7.5, z: dz * dist + pz * 7.5,
-        facing: [-px, -pz],
-        w: 4.5 + rand() * 1.5, d: 4 + rand(), h: 2.7 + rand() * 0.6,
+      const twoStory = rand() < 0.4;
+      const w = 7 + rand() * 2, d = 6 + rand() * 1.5;
+      const h = twoStory ? 5.6 + rand() * 0.6 : 3.8 + rand() * 0.6;
+      const g = makeHouse({
+        x: dx * dist + px * LOT_OFFSET, z: dz * dist + pz * LOT_OFFSET,
+        facing: [-px, -pz], w, d, h, twoStory,
         wall: pick(WALL_COLORS), roof: pick(ROOF_COLORS), chimney: rand() > 0.3,
       });
+      addGarden(g, w, d, LOT_OFFSET - d / 2 - ROAD_WIDTH / 2 - 0.6);
     }
   }
 }
 
 // --- Tavern: "The Sleepy Boar" (north-west corner) ---
 {
-  const g = makeHouse({ x: -16, z: -17, facing: [0, 1], w: 9, d: 6, h: 5, wall: 0xe8d9b5, roof: 0x6e4b3a, twoStory: true });
-  const sign = makeSign('The Sleepy Boar', 2.6, 0.6);
-  sign.position.set(0, 2.05, 3.08);
+  const w = 13, d = 9;
+  const g = makeHouse({ x: -24, z: -25, facing: [0, 1], w, d, h: 7, wall: 0xe8d9b5, roof: 0x6e4b3a, twoStory: true });
+  const sign = makeSign('The Sleepy Boar', 3.6, 0.8);
+  sign.position.set(0, 2.95, d / 2 + 0.1);
   g.add(sign);
-  for (const [bx, bz] of [[-3.6, 3.8], [-2.9, 4.1], [3.4, 3.9]]) {
-    const barrel = add(g, cyl(0.35, 0.35, 0.9, 10), WOOD, bx, 0.45, bz);
-    addCollider(barrel);
+  for (const [bx, bz] of [[-5.4, d / 2 + 1], [-4.5, d / 2 + 1.5], [5.4, d / 2 + 1.1]]) {
+    addCollider(add(g, cyl(0.45, 0.45, 1.1, 10), WOOD, bx, 0.55, bz));
   }
-  SPOTS.tavern = spotFrom(g, 1.5, 3.8);
+  for (const sx of [-1, 1]) flowerBed(g, sx * 3.2, d / 2 + 0.7, 2.6, 0.9);
+  SPOTS.tavern = spotFrom(g, 2.2, d / 2 + 1.6);
 }
 
 // --- Chapel (north-east corner) ---
 {
-  const g = makeHouse({ x: 16, z: -18, facing: [0, 1], w: 6, d: 10, h: 4.5, wall: 0xcfcac0, roof: 0x55606e, chimney: false });
-  const tower = add(g, box(2.4, 9, 2.4), 0xc4bfb4, 0, 4.5, -3.5);
-  const spire = add(g, new THREE.ConeGeometry(2.0, 3, 4), 0x55606e, 0, 10.5, -3.5);
+  const w = 9, d = 15;
+  const g = makeHouse({ x: 26, z: -26, facing: [0, 1], w, d, h: 6.5, wall: 0xcfcac0, roof: 0x55606e, chimney: false });
+  const tower = add(g, box(3.5, 14, 3.5), 0xc4bfb4, 0, 7, -5);
+  const spire = add(g, new THREE.ConeGeometry(2.9, 5, 4), 0x55606e, 0, 16.5, -5);
   spire.rotation.y = Math.PI / 4;
-  const emblem = add(g, cyl(0.35, 0.35, 0.06, 16), 0xe8c04a, 0, 2.9, 5.05, 0x5a4000);
+  const emblem = add(g, cyl(0.55, 0.55, 0.08, 16), 0xe8c04a, 0, 3.6, d / 2 + 0.06, 0x5a4000);
   emblem.rotation.x = Math.PI / 2;
   camBlockers.push(tower);
-  SPOTS.chapel = spotFrom(g, 1.4, 5.8);
+  for (const sx of [-1, 1]) flowerBed(g, sx * 2.4, d / 2 + 0.7, 2.2, 0.9, { colors: [0xf6f6f6, 0xffd166] });
+  SPOTS.chapel = spotFrom(g, 2.2, d / 2 + 1.6);
 }
 
 // --- Blacksmith's forge (south-east corner) ---
 {
   const g = new THREE.Group();
-  const W = 6, D = 4.5, H = 3;
-  g.position.set(16, 0, 16);
-  g.rotation.y = Math.PI; // open side faces north (toward the east road)
+  const W = 9, D = 6.5, H = 4.2;
+  g.position.set(24, 0, 24);
+  g.rotation.y = Math.PI; // open side faces north
   scene.add(g);
 
   const posts = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) posts.push(add(g, box(0.25, H, 0.25), BEAM, sx * W / 2, H / 2, sz * D / 2));
-  const roof = add(g, box(W + 0.6, 0.15, D + 0.8), 0x6e4b3a, 0, H + 0.2, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) posts.push(add(g, box(0.35, H, 0.35), BEAM, sx * W / 2, H / 2, sz * D / 2));
+  const roof = add(g, box(W + 0.8, 0.2, D + 1), 0x6e4b3a, 0, H + 0.3, 0);
   roof.rotation.x = 0.12;
-  const backWall = add(g, box(W, H, 0.2), STONE, 0, H / 2, -D / 2);
-  const forge = add(g, box(1.6, 1.0, 1.4), STONE, -1.6, 0.5, -1.3);
-  add(g, box(1.2, 0.05, 1.0), 0xff6a1a, -1.6, 1.02, -1.3, 0xff4a00); // embers
-  add(g, box(0.8, 3.2, 0.8), STONE, -1.6, 2.6, -1.7);                // chimney
-  add(g, box(0.4, 0.5, 0.4), 0x3a3a3a, 0.6, 0.25, 0.3);              // anvil base
-  const anvil = add(g, box(0.8, 0.2, 0.35), 0x4a4a4a, 0.6, 0.6, 0.3);
-  const barrel = add(g, cyl(0.4, 0.4, 0.9, 10), WOOD, 2.3, 0.45, -1.4);
-  const glow = new THREE.PointLight(0xff7a2a, 6, 10, 1.5);
-  glow.position.set(-1.6, 1.6, -0.8);
+  const backWall = add(g, box(W, H, 0.3), STONE, 0, H / 2, -D / 2);
+  const forge = add(g, box(2.2, 1.1, 1.8), STONE, -2.6, 0.55, -2.0);
+  add(g, box(1.7, 0.05, 1.3), 0xff6a1a, -2.6, 1.12, -2.0, 0xff4a00); // embers
+  add(g, box(1, 5, 1), STONE, -2.6, 3.0, -2.4);                      // chimney
+  add(g, box(0.5, 0.6, 0.5), 0x3a3a3a, 1, 0.3, 0.8);                 // anvil base
+  const anvil = add(g, box(1, 0.24, 0.45), 0x4a4a4a, 1, 0.72, 0.8);
+  const barrel = add(g, cyl(0.5, 0.5, 1.1, 10), WOOD, 3.5, 0.55, -2.2);
+  const glow = new THREE.PointLight(0xff7a2a, 8, 14, 1.5);
+  glow.position.set(-2.6, 2, -1.2);
   g.add(glow);
 
   for (const m of [...posts, backWall, forge, anvil, barrel]) addCollider(m);
   camBlockers.push(roof, backWall);
-  SPOTS.forge = spotFrom(g, 0.6, -0.5);
+  SPOTS.forge = spotFrom(g, 1, -0.1);
 }
 
 // --- Farm with fence and haystacks (south-west corner) ---
-function fenceLine(x1, z1, x2, z2) {
-  const len = Math.hypot(x2 - x1, z2 - z1);
-  const alongX = Math.abs(x2 - x1) > Math.abs(z2 - z1);
-  const n = Math.max(1, Math.round(len / 1.5));
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    add(scene, box(0.15, 1.1, 0.15), BEAM, x1 + (x2 - x1) * t, 0.55, z1 + (z2 - z1) * t);
-  }
-  const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-  for (const y of [0.45, 0.85]) {
-    add(scene, alongX ? box(len, 0.1, 0.08) : box(0.08, 0.1, len), WOOD, cx, y, cz);
-  }
-  const hit = new THREE.Mesh(alongX ? box(len, 1.1, 0.25) : box(0.25, 1.1, len));
-  hit.position.set(cx, 0.55, cz);
-  addCollider(hit); // invisible collision box
-}
 {
-  const [fx, fz, s] = [-17, 17, 4];
-  fenceLine(fx - s, fz - s, fx + s, fz - s);
-  fenceLine(fx - s, fz + s, fx + s, fz + s);
-  fenceLine(fx - s, fz - s, fx - s, fz + s);
-  fenceLine(fx + s, fz - s, fx + s, fz - 1);   // gap in the east side = entrance
-  fenceLine(fx + s, fz + 1, fx + s, fz + s);
-  for (const [hx, hz] of [[-19.5, 14.5], [-18.6, 19.6], [-14.8, 14.8]]) {
-    const hay = add(scene, cyl(0.7, 0.8, 1.1, 10), 0xd9c27a, hx, 0.55, hz);
-    addCollider(hay);
+  const [fx, fz, s] = [-26, 26, 5.5];
+  boundary(scene, fx - s, fz - s, fx + s, fz - s, false, WOOD);
+  boundary(scene, fx - s, fz + s, fx + s, fz + s, false, WOOD);
+  boundary(scene, fx - s, fz - s, fx - s, fz + s, false, WOOD);
+  boundary(scene, fx + s, fz - s, fx + s, fz - 1.2, false, WOOD);  // gap in the east side = entrance
+  boundary(scene, fx + s, fz + 1.2, fx + s, fz + s, false, WOOD);
+  for (const [hx, hz] of [[-29.5, 22.5], [-28.5, 29.5], [-22.8, 22.8]]) {
+    addCollider(add(scene, cyl(1.0, 1.1, 1.5, 10), 0xd9c27a, hx, 0.75, hz));
   }
 }
 
 // --- Village gate on the south road ---
 {
   for (const sx of [-1, 1]) {
-    const post = add(scene, box(0.4, 4.5, 0.4), BEAM, sx * 3.2, 2.25, 48);
-    addCollider(post);
+    addCollider(add(scene, box(0.6, 6, 0.6), BEAM, sx * 4.4, 3, GATE_Z));
+    scatter('bush', pick(GREENS), sx * 5.8, 0.5, GATE_Z + 1.3, 0.8);
   }
-  add(scene, box(7.2, 0.35, 0.45), BEAM, 0, 4.4, 48);
-  const sign = makeSign('Millbrook', 2.6, 0.7);
-  sign.position.set(0, 3.7, 48);
+  add(scene, box(9.8, 0.45, 0.6), BEAM, 0, 5.9, GATE_Z);
+  const sign = makeSign('Millbrook', 3.8, 1.0);
+  sign.position.set(0, 5.0, GATE_Z);
   scene.add(sign);
-  SPOTS.gate = { x: 4.4, z: 47, rot: 0 };
+  SPOTS.gate = { x: 6, z: GATE_Z - 1, rot: 0 };
 }
 
 // ============================================================
-//  PLAZA: WELL, MARKET STALLS, LAMPS
+//  PLAZA: WELL, PLANTERS, MARKET STALLS, BENCHES, LAMPS
 // ============================================================
-// Well in the center
+// Well in the center, with flower planters around it
 {
-  const ring = add(scene, cyl(1.2, 1.25, 0.9, 12), STONE, 0, 0.45, 0);
-  add(scene, cyl(1.0, 1.0, 0.04, 12), 0x2a4a6a, 0, 0.88, 0);
-  for (const sx of [-1, 1]) add(scene, box(0.15, 2.2, 0.15), BEAM, sx * 1.1, 1.1, 0);
-  add(scene, box(0.08, 0.08, 2.4), BEAM, 0, 1.7, 0).rotation.y = Math.PI / 2;
-  add(scene, prismGeo(1.3, 0.8, 2.8), 0x8a3b2e, 0, 2.2, 0).rotation.y = Math.PI / 2;
+  const g = new THREE.Group();
+  g.scale.setScalar(1.3);
+  scene.add(g);
+  const ring = add(g, cyl(1.2, 1.25, 0.9, 12), STONE, 0, 0.45, 0);
+  add(g, cyl(1.0, 1.0, 0.04, 12), 0x2a4a6a, 0, 0.88, 0);
+  for (const sx of [-1, 1]) add(g, box(0.15, 2.2, 0.15), BEAM, sx * 1.1, 1.1, 0);
+  add(g, box(0.08, 0.08, 2.4), BEAM, 0, 1.7, 0).rotation.y = Math.PI / 2;
+  add(g, prismGeo(1.3, 0.8, 2.8), 0x8a3b2e, 0, 2.2, 0).rotation.y = Math.PI / 2;
   addCollider(ring);
-  SPOTS.well = { x: 0, z: 2.3, rot: 0 };
+  for (let i = 0; i < 4; i++) {
+    const a = (i + 0.5) * Math.PI / 2;
+    addCollider(flowerBed(scene, Math.sin(a) * 4.6, Math.cos(a) * 4.6, 1.8, 1.8, { height: 0.5, color: STONE }));
+  }
+  SPOTS.well = { x: 0, z: 3.0, rot: 0 };
 }
 
 // What each stall sells: returns [geometry, color, emissive]
@@ -611,24 +735,34 @@ function makeStall(name, x, z, canopyColor, goods) {
   addCollider(crate);
   SPOTS[name] = spotFrom(g, 0, -1.0);
 }
-makeStall('bread', -5.6,  5.6, 0xc0392b, 'bread');
-makeStall('fruit',  5.6,  5.6, 0x2e7d32, 'fruit');
-makeStall('fish',   5.6, -5.6, 0x2e5d8a, 'fish');
-makeStall('cloth', -5.6, -5.6, 0x7a3a7a, 'cloth');
-makeStall('herbs', -14.5, 4.5, 0x2a2a3a, 'herbs'); // a bit off the square... on purpose
+makeStall('bread', -9,  9, 0xc0392b, 'bread');
+makeStall('fruit',  9,  9, 0x2e7d32, 'fruit');
+makeStall('fish',   9, -9, 0x2e5d8a, 'fish');
+makeStall('cloth', -9, -9, 0x7a3a7a, 'cloth');
+makeStall('herbs', -24, 7.5, 0x2a2a3a, 'herbs'); // a bit off the square... on purpose
 
-// Lamp posts around the plaza
+// Benches (with small planters) and lamp posts around the plaza edge
 for (let i = 0; i < 8; i++) {
-  const a = (i + 0.5) * Math.PI / 4, r = PLAZA_RADIUS - 0.8;
-  const x = Math.sin(a) * r, z = Math.cos(a) * r;
-  const pole = add(scene, box(0.15, 3, 0.15), 0x2a2a2a, x, 1.5, z);
-  add(scene, box(0.32, 0.4, 0.32), 0xffd27a, x, 3.1, z, 0xffb340);
-  add(scene, box(0.45, 0.08, 0.45), 0x2a2a2a, x, 3.34, z);
-  addCollider(pole);
+  const a = (i + 0.5) * Math.PI / 4;
+
+  const bench = new THREE.Group();
+  bench.position.set(Math.sin(a) * 17.5, 0, Math.cos(a) * 17.5);
+  bench.rotation.y = a + Math.PI; // faces the center
+  scene.add(bench);
+  const seat = add(bench, box(2.2, 0.12, 0.6), WOOD, 0, 0.5, 0);
+  add(bench, box(2.2, 0.6, 0.1), WOOD, 0, 0.85, -0.3);
+  for (const sx of [-1, 1]) add(bench, box(0.12, 0.5, 0.5), BEAM, sx * 0.95, 0.25, 0);
+  addCollider(seat);
+  for (const sx of [-1, 1]) addCollider(flowerBed(bench, sx * 1.7, 0, 0.8, 0.8, { height: 0.5, color: STONE }));
+
+  const r = PLAZA_RADIUS - 1, x = Math.sin(a) * r, z = Math.cos(a) * r;
+  addCollider(add(scene, box(0.18, 4, 0.18), 0x2a2a2a, x, 2, z));
+  add(scene, box(0.4, 0.5, 0.4), 0xffd27a, x, 4.1, z, 0xffb340);
+  add(scene, box(0.55, 0.1, 0.55), 0x2a2a2a, x, 4.4, z);
 }
 
 // Crates and barrels scattered around
-for (const [x, z] of [[9.5, 2.8], [10.1, 3.6], [-9.8, -3], [3.2, -10.5], [-23, 2.8], [24, -3]]) {
+for (const [x, z] of [[12.5, 4], [13.2, 5], [-13, -4], [4, -14], [24, -4.2], [-24.5, -4.2]]) {
   addCollider(rand() > 0.5
     ? add(scene, box(0.7, 0.7, 0.7), 0xa57c4b, x, 0.35, z)
     : add(scene, cyl(0.35, 0.35, 0.9, 10), WOOD, x, 0.45, z));
@@ -638,18 +772,19 @@ for (const [x, z] of [[9.5, 2.8], [10.1, 3.6], [-9.8, -3], [3.2, -10.5], [-23, 2
 //  TREES around the village (the trunk has collision)
 // ============================================================
 function tree(x, z) {
-  const s = 0.8 + rand() * 0.8;
-  const trunk = add(scene, box(0.5 * s, 1.6 * s, 0.5 * s), 0x6b4a2b, x, 0.8 * s, z);
-  addCollider(trunk);
+  const s = 1 + rand() * 0.8;
+  addCollider(add(scene, box(0.5 * s, 1.6 * s, 0.5 * s), 0x6b4a2b, x, 0.8 * s, z));
   add(scene, new THREE.ConeGeometry(1.6 * s, 3.2 * s, 7), pick([0x3f8f4a, 0x357a3f, 0x4a9a4a]), x, 3.1 * s, z);
 }
-for (let placed = 0, tries = 0; placed < 110 && tries < 2000; tries++) {
-  const a = rand() * Math.PI * 2, r = 26 + rand() * 70;
+for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
+  const a = rand() * Math.PI * 2, r = 30 + rand() * 110;
   const x = Math.cos(a) * r, z = Math.sin(a) * r;
-  const offRoad = Math.abs(x) > 4 && Math.abs(z) > 4;
-  const outsideVillage = r > 52 || (Math.abs(x) > 12 && Math.abs(z) > 12 && r > 31);
-  if (offRoad && outsideVillage && !(x > -23 && x < -11 && z > 11 && z < 23)) { tree(x, z); placed++; }
+  const offRoad = Math.abs(x) > ROAD_WIDTH && Math.abs(z) > ROAD_WIDTH;
+  const outsideVillage = r > 100 || (Math.abs(x) > 26 && Math.abs(z) > 26 && r > 46);
+  if (offRoad && outsideVillage) { tree(x, z); placed++; }
 }
+
+buildInstances(); // must come after every scatter() call
 
 // ============================================================
 //  CHARACTERS (player and NPCs share the same body builder)
@@ -780,7 +915,7 @@ function pointBlocked(x, z, margin) {
 // ============================================================
 //  SPAWN PLAYER AND NPCs
 // ============================================================
-const player = makeCharacter({ shirt: 0x3b6fd8, hair: 0x5a3a1a }, 0, 56, Math.PI);
+const player = makeCharacter({ shirt: 0x3b6fd8, hair: 0x5a3a1a }, 0, GATE_Z + 8, Math.PI);
 player.radius = CFG.radius;
 player.height = CFG.height;
 let timeSinceGrounded = 0, timeSinceJumpPressed = 99;
@@ -788,7 +923,7 @@ let timeSinceGrounded = 0, timeSinceJumpPressed = 99;
 const ROUTES = {
   plazaRing: Array.from({ length: 8 }, (_, i) => {
     const a = i * Math.PI / 4;
-    return { x: Math.sin(a) * 11, z: Math.cos(a) * 11 };
+    return { x: Math.sin(a) * 16, z: Math.cos(a) * 16 };
   }),
 };
 
@@ -1088,7 +1223,7 @@ function updatePlayer(dt, time) {
     }
   }
 
-  if (player.pos.y < -30) { player.pos.set(0, 5, 56); player.vel.set(0, 0, 0); }
+  if (player.pos.y < -30) { player.pos.set(0, 5, GATE_Z + 8); player.vel.set(0, 0, 0); }
   player.rig.root.position.copy(player.pos);
   animateRig(player, dt, time);
 }
@@ -1116,7 +1251,7 @@ function updateCamera(dt) {
   camera.lookAt(camTarget);
 
   // the sun follows the player so shadows are always visible nearby
-  sun.position.set(player.pos.x + 20, player.pos.y + 40, player.pos.z + 15);
+  sun.position.set(player.pos.x + 30, player.pos.y + 60, player.pos.z + 22);
   sun.target.position.copy(player.pos);
 }
 
