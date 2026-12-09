@@ -12,6 +12,7 @@
   }
   #hud b { color: #ffd76a; }
   #place { font-family: Georgia, serif; font-size: 20px; color: #f3e2b3; margin-bottom: 4px; }
+  #clock { font-size: 13px; color: #f3e9d2; margin-bottom: 6px; }
   #labels div {
     position: fixed; left: 0; top: 0; color: #fff; font-size: 13px; text-align: center; white-space: nowrap;
     text-shadow: 0 1px 3px #000, 0 0 2px #000; pointer-events: none; display: none;
@@ -58,6 +59,8 @@
     background: rgba(0,0,0,.35); color: #fff; font: bold 15px system-ui, sans-serif;
   }
   #btn-jump { right: 28px; bottom: 36px; width: 84px; height: 84px; }
+  #btn-time { right: 12px; top: 12px; width: 48px; height: 48px; font-size: 18px !important; }
+  body.touch #clock { font-size: 11px; margin: 2px 0 0; }
   #btn-talk { right: 128px; bottom: 96px; width: 68px; height: 68px; opacity: .35; }
   #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
 </style>
@@ -71,15 +74,17 @@
 <body>
 <div id="hud">
   <div id="place">Millbrook</div>
+  <div id="clock"></div>
   <div class="desktop-only">
     <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
-    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse
+    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time
   </div>
 </div>
 <div id="touch-ui">
   <div id="joy"><div id="joy-knob"></div></div>
   <button id="btn-talk">Talk</button>
   <button id="btn-jump">Jump</button>
+  <button id="btn-time">⏩</button>
 </div>
 <div id="labels"></div>
 <div id="prompt"></div>
@@ -112,6 +117,9 @@ const CFG = {
   talkRange: 3,         // how close you need to be to talk to an NPC
   labelRange: 14,       // NPC names show up within this distance
   textSpeed: 45,        // dialogue typewriter, characters per second
+  dayLengthMinutes: 24, // real minutes for a full game day (1 game hour = 1 real minute)
+  startHour: 7.5,
+  fastForward: 40,      // time speed while fast-forward (T) is on
 };
 
 // ============================================================
@@ -125,12 +133,17 @@ const CFG = {
 //   'wander' -> walks around `home` within `radius`
 //   'patrol' -> walks a loop of waypoints
 //
+//  schedule (daily routine, see desiredPlace): 'guard' | 'merchant' | 'worker' (hours: [start, end])
+//   | 'innkeeper' | 'priest' | 'watcher' | 'bard' | 'child' | 'teen' | 'elder' | 'wanderer'
+//  access (wanderers): how to walk from their area to a road: { path: [[x, z]...], road, t }
+//
 //  look options: skin, shirt, pants, hair, beard, hat ('cap' | 'wide' | 'hood' |
 //  'helmet' | 'chef'), hatColor, dress (true/false), apron (true/false), scale
 // ============================================================
 const NPCS = [
   {
     name: 'Bram', role: 'Gate Guard', behavior: 'stand', spot: 'gate',
+    schedule: 'guard',
     look: { skin: 0xe0ac69, shirt: 0x7a2e2e, pants: 0x3a3a3a, hat: 'helmet', beard: 0x6b4a2b },
     dialogue: [
       ['Halt! ...Ah, just a traveler. Welcome to Millbrook.',
@@ -141,6 +154,7 @@ const NPCS = [
   },
   {
     name: 'Marta', role: 'Baker', behavior: 'stand', spot: 'bread',
+    schedule: 'merchant',
     look: { skin: 0xf1c27d, shirt: 0xb5654a, hair: 0x8a5a2b, hat: 'chef', dress: true, apron: true },
     dialogue: [
       ['Fresh bread! Still warm from the oven!',
@@ -150,6 +164,7 @@ const NPCS = [
   },
   {
     name: 'Old Tom', role: 'Fruit Seller', behavior: 'stand', spot: 'fruit',
+    schedule: 'merchant',
     look: { skin: 0xd9a066, shirt: 0x5b7a3a, pants: 0x4a3a2a, hair: 0xcfcfcf, beard: 0xdedede, hat: 'cap', hatColor: 0x6b4a2b },
     dialogue: [
       ['Apples, pears, plums! Best in the valley.',
@@ -160,6 +175,7 @@ const NPCS = [
   },
   {
     name: 'Nell', role: 'Fishmonger', behavior: 'stand', spot: 'fish',
+    schedule: 'merchant',
     look: { skin: 0xc68642, shirt: 0x4a6a7a, hair: 0x2a1a10, dress: true, apron: true },
     dialogue: [
       ['Caught this morning in the river. Well... most of it.',
@@ -168,6 +184,7 @@ const NPCS = [
   },
   {
     name: 'Osric', role: 'Cloth Merchant', behavior: 'stand', spot: 'cloth',
+    schedule: 'merchant',
     look: { skin: 0xf1c27d, shirt: 0x7a3a7a, pants: 0x2a2a2a, hair: 0x1a1a1a, hat: 'cap', hatColor: 0x7a3a7a },
     dialogue: [
       ['Fine wool from the hill farms, dyed in every color you can imagine.',
@@ -178,6 +195,7 @@ const NPCS = [
   },
   {
     name: 'Wren', role: 'Herbalist', behavior: 'stand', spot: 'herbs',
+    schedule: 'merchant',
     look: { skin: 0xe8c39e, shirt: 0x3a4a2a, hair: 0x9a3a1a, hat: 'wide', hatColor: 0x2a2a3a, dress: true },
     dialogue: [
       ['Herbs for fevers, salves for burns, tea for a broken heart.',
@@ -188,6 +206,7 @@ const NPCS = [
   },
   {
     name: 'Gerrit', role: 'Blacksmith', behavior: 'stand', spot: 'forge',
+    schedule: 'worker', hours: [7, 19],
     look: { skin: 0xc68642, shirt: 0x5a4a3a, pants: 0x2a2a2a, beard: 0x3a2a1a, apron: true },
     dialogue: [
       ['Need a blade sharpened? A horseshoe? A hinge?',
@@ -197,6 +216,7 @@ const NPCS = [
   },
   {
     name: 'Hilda', role: 'Innkeeper', behavior: 'stand', spot: 'tavern',
+    schedule: 'innkeeper',
     look: { skin: 0xf1c27d, shirt: 0x8a3b2e, hair: 0xd9b36a, dress: true, apron: true },
     dialogue: [
       ['Welcome to the Sleepy Boar! Best ale in Millbrook.',
@@ -206,6 +226,7 @@ const NPCS = [
   },
   {
     name: 'Brother Aldric', role: 'Priest', behavior: 'stand', spot: 'chapel',
+    schedule: 'priest',
     look: { skin: 0xe0ac69, shirt: 0xd8d0c0, pants: 0xd8d0c0, hat: 'hood', hatColor: 0xb8ad98, dress: true },
     dialogue: [
       ['Peace be with you, traveler.',
@@ -215,6 +236,7 @@ const NPCS = [
   },
   {
     name: 'Granny Agna', role: 'Village Elder', behavior: 'stand', spot: 'well',
+    schedule: 'watcher',
     look: { skin: 0xe8c39e, shirt: 0x6a5a7a, hair: 0xeeeeee, hat: 'hood', hatColor: 0x4a3a5a, dress: true, scale: 0.9 },
     dialogue: [
       ['Come here, child. Let an old woman tell you something.',
@@ -225,6 +247,7 @@ const NPCS = [
   },
   {
     name: 'Captain Joss', role: 'Village Guard', behavior: 'patrol', route: 'plazaRing', speed: 1.6,
+    schedule: 'guard',
     look: { skin: 0xc68642, shirt: 0x7a2e2e, pants: 0x3a3a3a, hat: 'helmet' },
     dialogue: [
       ['Just making my rounds.', 'Quiet village. Too quiet, some days.'],
@@ -232,6 +255,7 @@ const NPCS = [
   },
   {
     name: 'Pip', role: 'Kid', behavior: 'wander', home: [0, 0], radius: 15, speed: 3,
+    schedule: 'child', access: { path: [[0, 12]], road: 'south', t: 12 },
     look: { skin: 0xf1c27d, shirt: 0xd8a03a, pants: 0x4a3a2a, hair: 0xb5651d, scale: 0.65 },
     dialogue: [
       ['Wanna play tag? You\'re it!', '...You\'re really slow.'],
@@ -240,11 +264,13 @@ const NPCS = [
   },
   {
     name: 'Lise', role: 'Villager', behavior: 'wander', home: [0, 0], radius: 15,
+    schedule: 'wanderer', access: { path: [[0, 12]], road: 'south', t: 12 },
     look: { skin: 0xe8c39e, shirt: 0x8aa04a, hair: 0x3a2a1a, dress: true },
     dialogue: [['Lovely day for the market, isn\'t it?']],
   },
   {
     name: 'Finn', role: 'Bard', behavior: 'wander', home: [0, 0], radius: 15, speed: 1.2,
+    schedule: 'bard', access: { path: [[0, 12]], road: 'south', t: 12 },
     look: { skin: 0xf1c27d, shirt: 0xa03a3a, pants: 0xd8a03a, hair: 0xd9b36a, hat: 'cap', hatColor: 0x2a6a4a },
     dialogue: [
       ['Shall I sing you a ballad? The Lay of the Twice-Blooming Orchard?', 'No? Your loss.'],
@@ -252,11 +278,13 @@ const NPCS = [
   },
   {
     name: 'Bert', role: 'Villager', behavior: 'wander', home: [52, 0], radius: 8, speed: 2,
+    schedule: 'wanderer', access: { path: [], road: 'east', t: 52 },
     look: { skin: 0xd9a066, shirt: 0x6a6a5a, pants: 0x3a3a3a, hair: 0x2a1a10, beard: 0x2a1a10 },
     dialogue: [['Can\'t stop, I\'m late for... something. I\'ll remember on the way.']],
   },
   {
     name: 'Wim', role: 'Farmer', behavior: 'wander', home: [-26, 26], radius: 3.5, speed: 1.2,
+    schedule: 'worker', hours: [5.5, 18], access: { path: [[-19, 26]], road: 'south', t: 26 },
     look: { skin: 0xc68642, shirt: 0x9a8a5a, pants: 0x5a4a3a, hat: 'wide', hatColor: 0xd9c27a },
     dialogue: [
       ['Hay won\'t stack itself.', 'Have you seen my goat? Brown, one horn, terrible temper.'],
@@ -437,6 +465,37 @@ const STORIES = [
 const DREAM_JOBS = ['a knight', 'a wizard', 'a dragon tamer', 'the best baker in the world', 'a bard, like Finn'];
 
 // ============================================================
+//  CALENDAR — lunar: every month is one moon (new moon on the 1st,
+//  full moon on the 15th). 13 months x 28 days = 364 days, exactly
+//  4 weeks a month, so every month starts on a Moonday.
+// ============================================================
+const CALENDAR = {
+  startYear: 21,
+  months: ['Seedmoon', 'Rainmoon', 'Bloommoon', 'Highmoon', 'Sunmoon', 'Haymoon', 'Harvestmoon',
+           'Fallmoon', 'Mistmoon', 'Frostmoon', 'Wolfmoon', 'Longnight', 'Thawmoon'],
+  weekdays: ['Moonday', 'Tidesday', 'Windsday', 'Thornsday', 'Fireday', 'Starday', 'Lightsday'],
+  restDay: 6,          // Lightsday: chapel in the morning, no market, no work
+  daysPerMonth: 28,
+  midsummer: [3, 15],  // Highmoon 15th: the midsummer full moon (Granny Agna's story...)
+};
+
+function calendarInfo(dayIndex) {
+  const C = CALENDAR, perYear = C.months.length * C.daysPerMonth;
+  const year = C.startYear + Math.floor(dayIndex / perYear), doy = dayIndex % perYear;
+  const month = Math.floor(doy / C.daysPerMonth), day = doy % C.daysPerMonth + 1, weekday = doy % 7;
+  const phase = (day - 1) / C.daysPerMonth; // 0 = new moon, 0.5 = full moon
+  const phaseName = day === 1 ? 'New Moon' : day < 8 ? 'Waxing Crescent' : day === 8 ? 'First Quarter'
+    : day < 15 ? 'Waxing Gibbous' : day === 15 ? 'Full Moon' : day < 22 ? 'Waning Gibbous'
+    : day === 22 ? 'Last Quarter' : 'Waning Crescent';
+  return {
+    year, month, monthName: C.months[month], day, weekday, weekdayName: C.weekdays[weekday],
+    restDay: weekday === C.restDay, phase, phaseName,
+    fullMoon: day >= 14 && day <= 16, newMoon: day >= 27 || day <= 2,
+    midsummer: month === C.midsummer[0] && day === C.midsummer[1],
+  };
+}
+
+// ============================================================
 //  SCENE, RENDERER, LIGHTS
 // ============================================================
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -453,7 +512,8 @@ scene.fog = new THREE.Fog(skyColor, 90, 260);
 
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 700);
 
-scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x5a7a3a, 0.9));
+const hemi = new THREE.HemisphereLight(0xe8f4ff, 0x5a7a3a, 0.9);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -744,6 +804,7 @@ function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimne
   // door (with frame) + windows (with shutters and sills)
   add(g, box(1.6, 2.6, 0.1), BEAM, 0, 1.3, d / 2 + 0.03);
   add(g, box(1.3, 2.4, 0.12), DOOR, 0, 1.2, d / 2 + 0.05);
+  add(g, box(1.1, 2.1, 0.12), DOOR, 0, 1.05, -d / 2 - 0.05); // back door
   const frontWindow = (wx, wy) => {
     add(g, box(1, 1, 0.06), GLASS, wx, wy, d / 2 + 0.03);
     add(g, box(0.4, 1, 0.06), shutter, wx - 0.72, wy, d / 2 + 0.05);
@@ -1138,7 +1199,7 @@ function buildLot(g, w, d, yard, h) {
   const L = w + 5, front = d / 2 + yard - 0.4;
   const who = (it) => h.members.filter(p => p.interests.includes(it));
   const spots = [];
-  const spot = (owner, lx, lz, lrot) => spots.push({ owner, lx, lz, lrot });
+  const spot = (owner, lx, lz, lrot, kind = 'front') => spots.push({ owner, lx, lz, lrot, kind });
 
   add(g, box(1.4, 0.04, yard), 0xc9bca0, 0, 0.03, d / 2 + yard / 2); // stone path to the road
 
@@ -1219,49 +1280,66 @@ function buildLot(g, w, d, yard, h) {
   const seg = bwid / Math.max(1, parts.length);
   parts.forEach((part, i) => {
     const x0 = -bwid / 2 + i * seg + (i ? 0.3 : 0), x1 = -bwid / 2 + (i + 1) * seg - (i < parts.length - 1 ? 0.3 : 0);
-    if (part === 'pen') { animalPen(g, x0, x1, z0, z1, animalFans[0].animal); spot(animalFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI); }
-    else { vegPatch(g, x0, x1, z0, z1, vegFans[0].veg); spot(vegFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI); }
+    if (part === 'pen') { animalPen(g, x0, x1, z0, z1, animalFans[0].animal); spot(animalFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
+    else { vegPatch(g, x0, x1, z0, z1, vegFans[0].veg); spot(vegFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
   });
   if (beeFans.length && !workers.some(p => p.profession === 'beekeeper')) {
     for (const sx of [-1, 1]) hive(g, sx * (w / 2 + 1.3), -d / 2 - 1.2);
-    spot(beeFans[0], w / 2 + 1.3, -d / 2 + 0.2, Math.PI);
+    spot(beeFans[0], w / 2 + 1.3, -d / 2 - 0.6, Math.PI, 'back');
   }
 
   return spots;
 }
 
-// Turns some family members into NPCs, standing at their favorite spot or wandering
-let residentCount = 0;
-function placeResidents(g, d, yard, h, spots) {
+// Every house remembers its doors, garden gate and road, so people can walk home
+const HOUSES = [];
+const ROAD_IDS = { north: 0, south: 1, east: 2, west: 3 };
+const roadPoint = (road, t) => ({ x: ROADS[road][0] * t, z: ROADS[road][1] * t });
+
+const scheduleFor = (p) => p.group === 'child' ? 'child' : p.group === 'teen' ? 'teen'
+  : p.group === 'elder' && p.retired ? 'elder' : 'worker';
+const hoursFor = (p) => ['farmer', 'shepherd'].includes(p.profession) ? [5.5, 18] : [7, 17.5];
+
+// Turns some family members into NPCs. Their "work" place is their favorite spot
+// (or the yard), their "home" is inside the house.
+function placeResidents(g, d, yard, h, spots, house) {
   const front = d / 2 + yard - 0.4;
+  const W = (lx, lz) => { const p = g.localToWorld(tmpV.set(lx, 0, lz)); return { x: p.x, z: p.z }; };
   const young = h.members.filter(p => p.group === 'child' || p.group === 'teen');
   const grown = h.members.filter(p => !young.includes(p));
   const visible = [];
   if (grown.length) visible.push(pick(grown));
   if (young.length && rand() < 0.6) visible.push(pick(young));
 
+  g.updateMatrixWorld(true);
   for (const p of visible) {
     const def = { name: `${p.first} ${p.surname}`, role: roleLabel(p), look: lookFor(p, h),
-                  dialogue: residentDialogue(p, h), speed: AGE_GROUPS[p.group].speed };
+                  dialogue: residentDialogue(p, h), speed: AGE_GROUPS[p.group].speed,
+                  schedule: scheduleFor(p), hours: hoursFor(p),
+                  social: rand() < (p.group === 'adult' ? 0.45 : p.group === 'elder' ? 0.2 : 0),
+                  moonStruck: rand() < 0.35 };
     const mine = spots.filter(s => s.owner === p);
-    g.updateMatrixWorld(true);
+    const base = { road: house.road, t: house.t };
+    let work;
     if (young.includes(p)) {  // kids roam the front yard and the road
-      const c = g.localToWorld(tmpV.set(0, 0, front + 1.5));
-      Object.assign(def, { behavior: 'wander', home: [c.x, c.z], radius: 5 });
+      const c = W(0, front + 1.5);
+      work = { ...base, kind: 'wander', x: c.x, z: c.z, radius: 5, path: [c] };
     } else if (mine.length && rand() < 0.75) {
-      const s = pick(mine), key = `resident${residentCount++}`;
-      SPOTS[key] = spotFrom(g, s.lx, s.lz, s.lrot);
-      Object.assign(def, { behavior: 'stand', spot: key });
+      const s = pick(mine), sp = spotFrom(g, s.lx, s.lz, s.lrot), pt = { x: sp.x, z: sp.z };
+      work = { ...base, kind: 'stand', x: sp.x, z: sp.z, rot: sp.rot,
+               path: s.kind === 'back' ? [pt, house.backDoor, { ...house.door, teleport: true }, house.gate]
+                                       : [pt, W(0, front - 0.8), house.gate] };
     } else {
-      const c = g.localToWorld(tmpV.set(0, 0, d / 2 + yard / 2));
-      Object.assign(def, { behavior: 'wander', home: [c.x, c.z], radius: yard / 2 - 0.5 });
+      const c = W(0, d / 2 + yard / 2);
+      work = { ...base, kind: 'wander', x: c.x, z: c.z, radius: yard / 2 - 0.5, path: [c, house.gate] };
     }
+    def.places = { work, home: house.inside };
     NPCS.push(def);
   }
 }
 
 // Houses along the 4 roads: each family shapes its own house and lot
-for (const [dx, dz] of ROADS) {
+ROADS.forEach(([dx, dz], road) => {
   for (const dist of LOT_DISTANCES) {
     for (const side of [-1, 1]) {
       const px = -dz * side, pz = dx * side;  // perpendicular to the road
@@ -1281,10 +1359,15 @@ for (const [dx, dz] of ROADS) {
         chimney: crafty || rand() > 0.3,
       });
       const spots = buildLot(g, w, d, yard, h);
-      placeResidents(g, d, yard, h, spots);
+      g.updateMatrixWorld(true);
+      const W = (lx, lz) => { const p = g.localToWorld(tmpV.set(lx, 0, lz)); return { x: p.x, z: p.z }; };
+      const house = { door: W(0, d / 2 + 0.5), backDoor: W(0, -d / 2 - 0.5), gate: W(0, d / 2 + yard + 0.5), road, t: dist };
+      house.inside = { kind: 'inside', ...house.door, path: [house.door, house.gate], road, t: dist };
+      HOUSES.push(house);
+      placeResidents(g, d, yard, h, spots, house);
     }
   }
-}
+});
 
 // --- Tavern: "The Sleepy Boar" (north-west corner) ---
 {
@@ -1458,7 +1541,7 @@ for (let i = 0; i < 8; i++) {
 }
 
 // Crates and barrels scattered around
-for (const [x, z] of [[12.5, 4], [13.2, 5], [-13, -4], [4, -14], [24, -4.2], [-24.5, -4.2]]) {
+for (const [x, z] of [[12.5, 4], [13.2, 5], [-13, -4], [4, -14], [21, 5.2], [-24.5, -4.2]]) {
   addCollider(rand() > 0.5
     ? add(scene, box(0.7, 0.7, 0.7), 0xa57c4b, x, 0.35, z)
     : add(scene, cyl(0.35, 0.35, 0.9, 10), WOOD, x, 0.45, z));
@@ -1478,6 +1561,47 @@ for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
   const offRoad = Math.abs(x) > ROAD_WIDTH && Math.abs(z) > ROAD_WIDTH;
   const outsideVillage = r > 100 || (Math.abs(x) > 26 && Math.abs(z) > 26 && r > 46);
   if (offRoad && outsideVillage) { tree(x, z); placed++; }
+}
+
+// ============================================================
+//  PLACES — where people go during the day. Each place knows how to walk
+//  from it to a road (path + road + t = distance along the road).
+// ============================================================
+const pt = (x, z) => ({ x, z });
+const TAVERN_PLACE = { kind: 'wander', x: -23, z: -16.5, radius: 3.5, path: [pt(-23, -16.5), pt(-22, -14)], road: 3, t: 22 };
+const CHAPEL_PLACE = { kind: 'wander', x: 24, z: -11, radius: 5, path: [pt(24, -11)], road: 2, t: 24, faceTo: pt(28, -18.5) };
+const PLAZA_PLACE  = { kind: 'wander', x: 0, z: 0, radius: 14, path: [pt(0, 12)], road: 1, t: 12 };
+const TAVERN_INSIDE = { kind: 'inside', x: -24, z: -20.3, path: [pt(-24, -20.3), pt(-22, -15)], road: 3, t: 22 };
+const CHAPEL_INSIDE = { kind: 'inside', x: 28, z: -18.3, path: [pt(28, -18.3), pt(26.5, -15)], road: 2, t: 26.5 };
+
+// How to get from each named spot to a road
+const SPOT_ACCESS = {
+  gate:   { path: [], road: 1, t: 95 },
+  herbs:  { path: [pt(-25, 4)], road: 3, t: 25 },
+  forge:  { path: [pt(22, 19)], road: 2, t: 22 },
+  tavern: { path: [pt(-22, -15)], road: 3, t: 22 },
+  chapel: { path: [pt(26.5, -15)], road: 2, t: 26.5 },
+  well:   { path: [], road: 1, t: 3 },
+};
+function plazaAccess(x, z) { // market stalls: step outward, then to the nearest road
+  const r = Math.hypot(x, z);
+  const road = Math.abs(x) >= Math.abs(z) ? (x > 0 ? 2 : 3) : (z > 0 ? 1 : 0);
+  return { path: [pt(x / r * 15.5, z / r * 15.5)], road, t: 15.5 };
+}
+for (const def of NPCS) {
+  if (def.places) continue; // residents already have theirs
+  let work;
+  if (def.behavior === 'stand') {
+    const s = SPOTS[def.spot], acc = SPOT_ACCESS[def.spot] ?? plazaAccess(s.x, s.z);
+    work = { kind: 'stand', x: s.x, z: s.z, rot: s.rot, path: [pt(s.x, s.z), ...acc.path], road: acc.road, t: acc.t };
+  } else if (def.behavior === 'patrol') {
+    work = { kind: 'patrol', route: def.route, path: [pt(0, 16)], road: 1, t: 16 };
+  } else {
+    const a = def.access, c = pt(...def.home);
+    work = { kind: 'wander', x: c.x, z: c.z, radius: def.radius, path: [c, ...a.path.map(([x, z]) => pt(x, z))], road: ROAD_IDS[a.road], t: a.t };
+  }
+  const home = def.spot === 'tavern' ? TAVERN_INSIDE : def.spot === 'chapel' ? CHAPEL_INSIDE : pick(HOUSES).inside;
+  def.places = { work, home };
 }
 
 buildInstances(); // must come after every scatter() call
@@ -1639,6 +1763,190 @@ function pointBlocked(x, z, margin) {
 }
 
 // ============================================================
+//  TIME OF DAY, SKY, SUN, MOON AND STARS
+// ============================================================
+const gameTime = { hour: CFG.startHour, day: 0, cal: calendarInfo(0), fast: false };
+const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+const MOON_ICONS = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
+
+function advanceTime(dt) {
+  gameTime.hour += dt * 24 / (CFG.dayLengthMinutes * 60) * (gameTime.fast ? CFG.fastForward : 1);
+  if (gameTime.hour >= 24) {
+    gameTime.hour -= 24;
+    gameTime.day++;
+    gameTime.cal = calendarInfo(gameTime.day);
+    drawMoon();
+  }
+}
+
+// hour, sky color, light color, light intensity, ambient intensity, darkness (0 day .. 1 night)
+const SKY_KEYS = [
+  [0,    0x0b1026, 0x8090c0, 0.3,  0.2,  1],
+  [4.5,  0x0b1026, 0x8090c0, 0.3,  0.2,  1],
+  [5.5,  0x3a3a6a, 0xffa070, 0.3,  0.3,  0.8],
+  [6.5,  0xf0a878, 0xffb070, 0.9,  0.55, 0.3],
+  [8,    0xa8d8ff, 0xfff1d6, 1.7,  0.9,  0],
+  [17,   0xa8d8ff, 0xfff1d6, 1.7,  0.9,  0],
+  [18.5, 0xf08a50, 0xff9050, 0.9,  0.55, 0.3],
+  [19.5, 0x3a2a5a, 0xa080c0, 0.35, 0.3,  0.8],
+  [20.5, 0x0b1026, 0x8090c0, 0.3,  0.2,  1],
+  [24,   0x0b1026, 0x8090c0, 0.3,  0.2,  1],
+];
+
+// Sky dome (stars + moon) that follows the camera
+const skyDome = new THREE.Group();
+scene.add(skyDome);
+const starPositions = [];
+for (let i = 0; i < 900; i++) {
+  const u = Math.random() * Math.PI * 2, y = 0.05 + Math.random() * 0.95, r = Math.sqrt(1 - y * y);
+  starPositions.push(Math.cos(u) * r * 450, y * 450, Math.sin(u) * r * 450);
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+skyDome.add(new THREE.Points(starGeo, starMat));
+
+const moonCanvas = document.createElement('canvas');
+moonCanvas.width = moonCanvas.height = 128;
+const moonTex = new THREE.CanvasTexture(moonCanvas);
+moonTex.colorSpace = THREE.SRGBColorSpace;
+const moonMat = new THREE.MeshBasicMaterial({ map: moonTex, transparent: true, fog: false, depthWrite: false });
+const moon = new THREE.Mesh(new THREE.PlaneGeometry(28, 28), moonMat);
+skyDome.add(moon);
+
+// Draws the moon's current phase (lit on the right while waxing, on the left while waning)
+function drawMoon() {
+  const g = moonCanvas.getContext('2d'), r = 58, c = 64;
+  const phase = gameTime.cal.phase, k = Math.cos(phase * Math.PI * 2), waxing = phase < 0.5;
+  g.clearRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(60, 70, 100, 0.35)';
+  g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.fill();
+  if (gameTime.cal.day !== 1) {
+    g.fillStyle = '#f4f1de';
+    g.beginPath();
+    g.arc(c, c, r, -Math.PI / 2, Math.PI / 2, !waxing);
+    g.ellipse(c, c, r * Math.abs(k), r, 0, Math.PI / 2, -Math.PI / 2, waxing ? k > 0 : k < 0);
+    g.fill();
+  }
+  moonTex.needsUpdate = true;
+}
+drawMoon();
+
+// Village lights that react to the time of day
+const glassMat = mat(GLASS);
+glassMat.emissive.setHex(0xffa040);
+const lanternMat = mat(0xffd27a, 0xffb340);
+const wellMat = mat(0x2a4a6a);
+wellMat.emissive.setHex(0x30ffc0);
+
+const skyA = new THREE.Color(), skyB = new THREE.Color(), lightDir = new THREE.Vector3();
+let darkness = 0;
+function updateSky() {
+  const h = gameTime.hour, c = gameTime.cal;
+  let i = 0;
+  while (SKY_KEYS[i + 1][0] <= h) i++;
+  const A = SKY_KEYS[i], B = SKY_KEYS[i + 1], t = (h - A[0]) / (B[0] - A[0]);
+  const lerp = (a, b) => a + (b - a) * t;
+
+  skyA.setHex(A[1]).lerp(skyB.setHex(B[1]), t);
+  scene.background.copy(skyA);
+  scene.fog.color.copy(skyA);
+  sun.color.setHex(A[2]).lerp(skyB.setHex(B[2]), t);
+  darkness = lerp(A[5], B[5]);
+  hemi.intensity = lerp(A[4], B[4]);
+  hemi.color.setHex(0xe8f4ff).lerp(skyB.setHex(0x6070a0), darkness);
+
+  // The sun crosses the sky east -> west. The moon trails it by its phase:
+  // a full moon rises at sunset, a new moon travels with the sun.
+  const sunA = (h - 6) / 12 * Math.PI;
+  const moonA = sunA - c.phase * Math.PI * 2;
+  const moonHeight = Math.sin(moonA);
+  const illum = (1 - Math.cos(c.phase * Math.PI * 2)) / 2;
+  if (darkness < 0.85) {
+    lightDir.set(Math.cos(sunA) * 0.8, Math.max(0.15, Math.sin(sunA)), 0.45);
+    sun.intensity = lerp(A[3], B[3]);
+  } else { // night: moonlight, brighter the fuller the moon
+    lightDir.set(Math.cos(moonA) * 0.8, Math.max(0.2, moonHeight), 0.45);
+    sun.intensity = moonHeight > 0 ? 0.1 + 0.35 * illum : 0.08;
+  }
+  lightDir.normalize();
+  sun.position.copy(player.pos).addScaledVector(lightDir, 70);
+  sun.target.position.copy(player.pos);
+
+  skyDome.position.copy(camera.position);
+  starMat.opacity = Math.max(0, darkness - 0.2) * 1.2;
+  moon.position.set(Math.cos(moonA) * 0.8, moonHeight, 0.45).normalize().multiplyScalar(400);
+  moon.lookAt(camera.position);
+  moon.visible = moonHeight > -0.05 && c.day !== 1;
+  moonMat.opacity = 0.35 + 0.65 * Math.min(1, darkness + 0.3); // pale in daylight
+
+  // windows glow while people are home and awake; lanterns at night;
+  // and on full-moon nights... the well
+  const awakeAtHome = (h >= 17.5 && h < 23) || (h >= 5 && h < 7);
+  glassMat.emissiveIntensity = awakeAtHome ? 1.15 * darkness : 0;
+  lanternMat.emissiveIntensity = 0.3 + 2.5 * darkness;
+  wellMat.emissiveIntensity = c.fullMoon && darkness > 0.5 ? (c.midsummer ? 3 : 0.9) * darkness : 0;
+}
+
+// ============================================================
+//  DAILY ROUTINES — where each NPC wants to be right now:
+//  'work' | 'home' | 'tavern' | 'chapel' | 'plaza'
+// ============================================================
+function desiredPlace(n) {
+  const h = gameTime.hour, c = gameTime.cal, d = n.def;
+  const at = (a, b) => h >= a && h < b;
+  const curfew = c.newMoon ? 20 : 23;                         // moonless nights: folk bar their doors early
+  const goesOut = d.social || (c.fullMoon && d.moonStruck);   // full moon: the inn gets busy
+  const evening = (from) => (h >= from && h < curfew && goesOut) ? 'tavern' : 'home';
+  const service = c.restDay && at(9, 11);                     // Lightsday morning: everyone to the chapel
+
+  switch (d.schedule) {
+    case 'guard':     return 'work';
+    case 'innkeeper': return h >= 9 || h < 1 ? 'work' : 'home';
+    case 'priest':    return at(6, 21) ? 'work' : 'home';
+    case 'bard':      return at(10, 18) ? 'work' : at(18, 24) ? 'tavern' : 'home';
+    case 'watcher':   // Granny Agna keeps watch on the well on full-moon nights
+      if (c.fullMoon && (h >= 21 || h < 2)) return 'work';
+      if (service) return 'chapel';
+      return at(8, 12) || at(14, 19) ? 'work' : 'home';
+    case 'merchant':  // the market is closed on Lightsday
+      if (c.restDay) return service ? 'chapel' : at(11, 18) ? 'plaza' : evening(18);
+      return at(8, 18) ? 'work' : evening(18);
+    case 'worker': {
+      const [start, end] = d.hours ?? [7, 17.5];
+      if (service) return 'chapel';
+      if (c.restDay) return at(11, 17) ? 'work' : evening(17);   // a day for the garden, not the job
+      return at(start, end) ? 'work' : evening(end);
+    }
+    case 'elder':     if (service) return 'chapel'; return at(8, 12) || at(14, 19) ? 'work' : 'home'; // naps after lunch
+    case 'teen':      if (service) return 'chapel'; return at(7, 18) ? 'work' : at(18, Math.min(21.5, curfew)) ? 'plaza' : 'home';
+    case 'child':     if (service) return 'chapel'; return at(7.5, c.newMoon ? 18 : 19.5) ? 'work' : 'home';
+    default:          return at(8, 20) ? 'work' : 'home';      // wanderers
+  }
+}
+
+// A walk between two places: out along the place's path to its road, along the
+// roads (around the well when crossing the plaza), then in along the target's path.
+function reversePath(path) {
+  const rev = path.map(p => ({ x: p.x, z: p.z })).reverse();
+  path.forEach((p, i) => { if (p.teleport) rev[path.length - i].teleport = true; }); // a door-to-door hop
+  return rev;
+}
+function buildRoute(from, to) {
+  const pts = from.path.map(p => ({ ...p }));
+  pts.push(roadPoint(from.road, from.t));
+  if (from.road !== to.road) {
+    const [ax, az] = ROADS[from.road], [bx, bz] = ROADS[to.road];
+    pts.push(roadPoint(from.road, 10));
+    if (ax === -bx && az === -bz) pts.push({ x: -az * 10, z: ax * 10 }); // opposite roads: go around the well
+    pts.push(roadPoint(to.road, 10));
+  }
+  pts.push(roadPoint(to.road, to.t));
+  pts.push(...reversePath(to.path));
+  return pts;
+}
+
+// ============================================================
 //  SPAWN PLAYER AND NPCs
 // ============================================================
 const player = makeCharacter({ shirt: 0x3b6fd8, hair: 0x5a3a1a }, 0, GATE_Z + 8, Math.PI);
@@ -1655,13 +1963,20 @@ const ROUTES = {
 
 const labelsEl = document.getElementById('labels');
 const npcs = NPCS.map((def) => {
-  let x, z, rot = Math.random() * Math.PI * 2;
-  if (def.behavior === 'stand') ({ x, z, rot } = SPOTS[def.spot]);
-  else if (def.behavior === 'patrol') ({ x, z } = ROUTES[def.route][0]);
-  else [x, z] = def.home;
-
-  const n = makeCharacter(def.look, x, z, rot);
-  Object.assign(n, { def, homeRot: rot, target: null, wait: Math.random() * 3, blockedTime: 0, routeIndex: 0, talkCount: 0 });
+  const n = makeCharacter(def.look, 0, 0, 0);
+  Object.assign(n, {
+    def, target: null, wait: Math.random() * 3, blockedTime: 0, routeIndex: 0, talkCount: 0,
+    places: { ...def.places, tavern: TAVERN_PLACE, chapel: CHAPEL_PLACE, plaza: PLAZA_PLACE },
+    placeKey: null, route: [], hidden: false, hideTimer: 0, scheduleTimer: Math.random(), stuckTime: 0,
+  });
+  // start the game already where they want to be
+  n.placeKey = desiredPlace(n);
+  const p = n.places[n.placeKey];
+  if (p.kind === 'patrol') n.pos.set(ROUTES[p.route][0].x, 0, ROUTES[p.route][0].z);
+  else if (p.kind === 'wander') n.pos.set(p.x + (Math.random() - 0.5) * 2, 0, p.z + (Math.random() - 0.5) * 2);
+  else n.pos.set(p.x, 0, p.z);
+  if (p.kind === 'stand') n.rig.root.rotation.y = p.rot;
+  n.hidden = p.kind === 'inside';
   n.rig.root.position.copy(n.pos);
 
   n.label = document.createElement('div');
@@ -1669,71 +1984,155 @@ const npcs = NPCS.map((def) => {
   labelsEl.appendChild(n.label);
   return n;
 });
+const isVisible = (n) => !n.hidden && n.hideTimer <= 0;
 
 // ============================================================
 //  NPC AI
 // ============================================================
-function pickTarget(n) {
-  const d = n.def;
-  if (d.behavior === 'patrol') {
-    const route = ROUTES[d.route];
+function startTrip(n, key) {
+  const from = n.places[n.placeKey], to = n.places[key];
+  n.route = buildRoute(from, to);
+  if (n.hidden) { // leaving the house: step out of the door
+    n.hidden = false;
+    const s = n.route.shift();
+    n.pos.set(s.x, 0, s.z);
+  }
+  n.placeKey = key;
+  n.target = null;
+  n.stuckTime = 0;
+}
+
+function pickTarget(n, place) {
+  if (place.kind === 'patrol') {
+    const route = ROUTES[place.route];
     n.routeIndex = (n.routeIndex + 1) % route.length;
     n.target = route[n.routeIndex];
     return;
   }
   for (let i = 0; i < 12; i++) {
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * d.radius;
-    const x = d.home[0] + Math.cos(a) * r, z = d.home[1] + Math.sin(a) * r;
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * place.radius;
+    const x = place.x + Math.cos(a) * r, z = place.z + Math.sin(a) * r;
     if (!pointBlocked(x, z, 0.7)) { n.target = { x, z }; return; }
   }
   n.wait = 1; // couldn't find a free spot, try again later
 }
 
 function updateNPC(n, dt, time) {
-  const d = n.def;
   const talking = dialogue.npc === n;
+
+  // check the routine now and then
+  if (!talking && (n.scheduleTimer -= dt) <= 0) {
+    n.scheduleTimer = 0.5 + Math.random() * 0.5;
+    const want = desiredPlace(n);
+    if (want !== n.placeKey) startTrip(n, want);
+  }
+  if (n.hideTimer > 0) n.hideTimer -= dt;
+  n.rig.root.visible = isVisible(n);
+  if (!isVisible(n)) return;
+
+  const place = n.places[n.placeKey];
   const toPX = player.pos.x - n.pos.x, toPZ = player.pos.z - n.pos.z;
   const playerDist = Math.hypot(toPX, toPZ);
-  let dirX = 0, dirZ = 0, face = null;
+  const boost = gameTime.fast ? 3 : 1; // walk faster while time is fast-forwarded
+  let dirX = 0, dirZ = 0, face = null, speed = (n.def.speed ?? 1.4) * boost;
+  const traveling = n.route.length > 0;
 
   if (talking) face = Math.atan2(toPX, toPZ);
-  else if (d.behavior === 'stand') face = n.homeRot;
-  else if (n.wait > 0) n.wait -= dt;
+  else if (traveling) {
+    const wp = n.route[0];
+    if (wp.teleport) { // walked in one door, comes out of the other
+      n.pos.set(wp.x, 0, wp.z);
+      n.route.shift();
+      n.hideTimer = 1.5;
+    } else {
+      const tx = wp.x - n.pos.x, tz = wp.z - n.pos.z, dist = Math.hypot(tx, tz);
+      if (dist < 0.4) {
+        n.route.shift();
+        n.stuckTime = 0;
+        if (!n.route.length && place.kind === 'inside') n.hidden = true; // home: goes inside
+      } else if (playerDist > 1.2) {
+        dirX = tx / dist; dirZ = tz / dist; speed *= 1.2; // a brisk walk
+      }
+    }
+  } else if (place.kind === 'stand') {
+    const tx = place.x - n.pos.x, tz = place.z - n.pos.z, dist = Math.hypot(tx, tz);
+    if (dist > 0.3) { dirX = tx / dist; dirZ = tz / dist; } else face = place.rot;
+  } else if (place.kind === 'inside') {
+    n.hidden = true;
+  } else if (n.wait > 0) n.wait -= dt;
   else {
-    if (!n.target) pickTarget(n);
+    if (!n.target) pickTarget(n, place);
     if (n.target) {
       const tx = n.target.x - n.pos.x, tz = n.target.z - n.pos.z, dist = Math.hypot(tx, tz);
       if (dist < 0.3) {
         n.target = null;
-        n.wait = d.behavior === 'patrol' ? 1 + Math.random() * 2 : 2 + Math.random() * 5;
+        n.wait = place.kind === 'patrol' ? 1 + Math.random() * 2 : 2 + Math.random() * 5;
       } else if (playerDist > 1.4) { // politely stop if the player is in the way
         dirX = tx / dist; dirZ = tz / dist;
       }
     }
   }
 
-  const speed = d.speed ?? 1.4, k = 1 - Math.exp(-8 * dt);
+  const k = 1 - Math.exp(-8 * dt);
   n.vel.x += (dirX * speed - n.vel.x) * k;
   n.vel.z += (dirZ * speed - n.vel.z) * k;
   n.blocked = false;
+  const before = n.pos.x + n.pos.z;
   moveAxis(n, 'x', n.vel.x * dt);
   moveAxis(n, 'z', n.vel.z * dt);
 
-  // stuck against a wall for a bit? pick somewhere else
-  if (n.blocked && n.target) {
+  if (traveling && (dirX || dirZ)) {
+    // stuck on the way? after a moment, just hop to the next waypoint
+    if (n.blocked || Math.abs(n.pos.x + n.pos.z - before) < 0.002) n.stuckTime += dt; else n.stuckTime = 0;
+    if (n.stuckTime > 2 && n.route.length) { const wp = n.route[0]; n.pos.set(wp.x, 0, wp.z); n.stuckTime = 0; }
+  } else if (n.blocked && n.target) {
     n.blockedTime += dt;
     if (n.blockedTime > 0.5) { n.target = null; n.wait = 0.5; n.blockedTime = 0; }
   } else n.blockedTime = 0;
 
   if (face === null && Math.hypot(n.vel.x, n.vel.z) > 0.3) face = Math.atan2(n.vel.x, n.vel.z);
+  if (face === null && !traveling && place.faceTo) face = Math.atan2(place.faceTo.x - n.pos.x, place.faceTo.z - n.pos.z);
   if (face !== null) turnToward(n.rig.root, face, dt * 6);
 
   // standing NPCs look around a little
-  const headTarget = (!talking && d.behavior === 'stand') ? Math.sin(time * 0.4 + n.seed) * 0.5 : 0;
+  const idleStand = !talking && !traveling && place.kind === 'stand';
+  const headTarget = idleStand ? Math.sin(time * 0.4 + n.seed) * 0.5 : 0;
   n.rig.head.rotation.y += (headTarget - n.rig.head.rotation.y) * Math.min(1, dt * 3);
 
   n.rig.root.position.copy(n.pos);
   animateRig(n, dt, time);
+}
+
+// NPCs keep a little personal space (so crowds don't melt into one blob)
+function separateNPCs() {
+  const vis = npcs.filter(isVisible);
+  for (let i = 0; i < vis.length; i++) {
+    for (let j = i + 1; j < vis.length; j++) {
+      const a = vis[i], b = vis[j], dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+      const min = a.radius + b.radius + 0.15, dSq = dx * dx + dz * dz;
+      if (dSq >= min * min || dSq < 1e-6) continue;
+      const d = Math.sqrt(dSq), push = (min - d) / 2;
+      a.pos.x -= dx / d * push; a.pos.z -= dz / d * push;
+      b.pos.x += dx / d * push; b.pos.z += dz / d * push;
+    }
+  }
+}
+
+// A line that depends on the hour, the day and the moon, said before the usual talk
+const oneOf = (arr) => arr[Math.floor(Math.random() * arr.length)];
+function contextLine(n) {
+  const h = gameTime.hour, c = gameTime.cal, night = h >= 21 || h < 5;
+  if (n.def.schedule === 'watcher' && c.fullMoon && night) return 'Look at the water, child. Look! I told them. I told them all.';
+  if (night) {
+    if (c.newMoon) return 'No moon tonight. Folk here bar their doors on moonless nights. You should too.';
+    if (c.fullMoon) return 'Full moon tonight. Have you looked at the well? Go on. Look.';
+    return oneOf(["It's late, traveler. Only the inn and the guards keep these hours.", 'Quiet night. I like it when the village sleeps.']);
+  }
+  if (n.placeKey === 'chapel') return oneOf(['Blessed Lightsday to you.', 'Brother Aldric is long-winded today. Shh.']);
+  if (n.placeKey === 'tavern') return oneOf(['A drink after a long day. Nothing better.', "Hilda's ale tastes better every year. Or I get older."]);
+  if (c.restDay) return 'Blessed Lightsday. No work today, thank the Light.';
+  if (h < 8) return 'Early riser, eh? Good. The best hours are the first ones.';
+  return null;
 }
 
 // ============================================================
@@ -1748,8 +2147,9 @@ const dialogue = { npc: null, lines: [], index: 0, shown: 0 };
 
 function startDialogue(n) {
   const convs = n.def.dialogue;
+  const ctx = contextLine(n), base = convs[Math.min(n.talkCount, convs.length - 1)];
   dialogue.npc = n;
-  dialogue.lines = convs[Math.min(n.talkCount, convs.length - 1)];
+  dialogue.lines = ctx ? [ctx, ...base] : base;
   dialogue.index = 0;
   dialogue.shown = 0;
   n.talkCount++;
@@ -1789,6 +2189,7 @@ function updateDialogue(dt) {
 function nearestNPC() {
   let best = null, bestDist = CFG.talkRange;
   for (const n of npcs) {
+    if (!isVisible(n)) continue;
     const d = Math.hypot(player.pos.x - n.pos.x, player.pos.z - n.pos.z);
     if (d < bestDist) { best = n; bestDist = d; }
   }
@@ -1804,6 +2205,7 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { timeSinceJumpPressed = 0; e.preventDefault(); }
   if (e.code === 'KeyE' && !e.repeat) interact();
+  if (e.code === 'KeyT' && !e.repeat) gameTime.fast = !gameTime.fast;
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -1891,6 +2293,7 @@ if (isTouch) {
   jumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); keys.Space = true; timeSinceJumpPressed = 0; }, { passive: false });
   jumpBtn.addEventListener('touchend', () => { keys.Space = false; });
   talkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); interact(); }, { passive: false });
+  document.getElementById('btn-time').addEventListener('touchstart', (e) => { e.preventDefault(); gameTime.fast = !gameTime.fast; }, { passive: false });
 }
 
 // ============================================================
@@ -1940,6 +2343,7 @@ function updatePlayer(dt, time) {
 
   // --- don't walk through NPCs ---
   for (const n of npcs) {
+    if (!isVisible(n)) continue;
     const dx = player.pos.x - n.pos.x, dz = player.pos.z - n.pos.z;
     const min = player.radius + n.radius, dSq = dx * dx + dz * dz;
     if (dSq < min * min && dSq > 1e-6 && player.pos.y < n.height) {
@@ -1976,20 +2380,26 @@ function updateCamera(dt) {
   camera.position.y = Math.max(0.3, camera.position.y);
   camera.lookAt(camTarget);
 
-  // the sun follows the player so shadows are always visible nearby
-  sun.position.set(player.pos.x + 30, player.pos.y + 60, player.pos.z + 22);
-  sun.target.position.copy(player.pos);
 }
 
 // ============================================================
 //  UI: NPC NAME LABELS AND "TALK" PROMPT
 // ============================================================
 const tmp = new THREE.Vector3();
+const clockEl = document.getElementById('clock');
+let lastClockText = '';
+const MAX_LABELS = 6;
 function updateUI() {
+  const c = gameTime.cal, hh = Math.floor(gameTime.hour), mm = Math.floor((gameTime.hour % 1) * 60);
+  const text = `${MOON_ICONS[Math.round(c.phase * 8) % 8]} ${c.phaseName} · ${c.weekdayName}, ${ordinal(c.day)} of ${c.monthName}, Year ${c.year} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}${gameTime.fast ? ' ⏩' : ''}`;
+  if (text !== lastClockText) { clockEl.textContent = text; lastClockText = text; }
+
+  const labelled = new Set(npcs.filter(isVisible)
+    .map(n => [n, player.pos.distanceTo(n.pos)]).sort((a, b) => a[1] - b[1]).slice(0, MAX_LABELS).map(([n]) => n));
   for (const n of npcs) {
     const dist = player.pos.distanceTo(n.pos);
     tmp.set(n.pos.x, n.pos.y + n.height + 0.35, n.pos.z).project(camera);
-    if (dist > CFG.labelRange || tmp.z > 1) { n.label.style.display = 'none'; continue; }
+    if (!labelled.has(n) || dist > CFG.labelRange || tmp.z > 1) { n.label.style.display = 'none'; continue; }
     const x = (tmp.x * 0.5 + 0.5) * innerWidth, y = (-tmp.y * 0.5 + 0.5) * innerHeight;
     n.label.style.display = 'block';
     n.label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
@@ -2011,12 +2421,15 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30); // avoid "teleporting" if the tab stalls
   const time = clock.elapsedTime;
+  advanceTime(dt);
   updatePlayer(dt, time);
   for (const n of npcs) updateNPC(n, dt, time);
+  separateNPCs();
   for (const a of animals) updateAnimal(a, dt, time);
   updateBees(time);
   updateDialogue(dt);
   updateCamera(dt);
+  updateSky();
   renderer.render(scene, camera);
   updateUI();
 });
