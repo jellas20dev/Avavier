@@ -13,7 +13,41 @@
   #hud b { color: #ffd76a; }
   #place { font-family: Georgia, serif; font-size: 20px; color: #f3e2b3; margin-bottom: 4px; }
   #clock { font-size: 13px; color: #f3e9d2; margin-bottom: 2px; }
-  #weather { font-size: 12px; color: #d8e4f0; margin-bottom: 6px; }
+  #weather { font-size: 12px; color: #d8e4f0; margin-bottom: 2px; }
+  #purse { font-size: 12px; color: #ffe6a0; margin-bottom: 6px; }
+  #dlg-choices { display: none; margin-top: 8px; }
+  #dlg-choices button {
+    display: block; width: 100%; text-align: left; margin: 3px 0; padding: 5px 10px; pointer-events: auto;
+    background: rgba(201, 162, 107, .15); border: 1px solid #8a6a3a; border-radius: 6px; color: #f3e9d2;
+    font: 15px Georgia, serif; cursor: pointer;
+  }
+  #dlg-choices button:hover { background: rgba(201, 162, 107, .35); }
+  #ledger {
+    position: fixed; top: 12px; right: 12px; bottom: 12px; width: min(580px, 94vw); z-index: 10;
+    background: rgba(28, 20, 12, .95); border: 2px solid #c9a26b; border-radius: 10px; color: #f3e9d2;
+    font-family: Georgia, serif; display: none; flex-direction: column; overflow: hidden;
+  }
+  #ledger.open { display: flex; }
+  #ledger-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px;
+    font-size: 18px; color: #ffd76a; border-bottom: 1px solid #6a5232; }
+  #ledger-head button { background: none; border: none; color: #c9a26b; font-size: 20px; cursor: pointer; }
+  #ledger-sheet { padding: 8px 14px; max-height: 46%; overflow-y: auto; font-size: 13px; line-height: 1.5;
+    border-bottom: 1px solid #6a5232; }
+  #ledger-sheet h3 { margin: 0 0 4px; color: #ffd76a; font-size: 17px; }
+  #ledger-sheet h3 small { color: #c9a26b; font-weight: normal; font-size: 13px; }
+  #ledger-sheet b { color: #e8c98a; }
+  #ledger .coins { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 4px; }
+  #ledger .neg { color: #e89a8a; }
+  #ledger .pos { color: #a8d88a; }
+  #ledger table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  #ledger td, #ledger th { padding: 2px 6px; text-align: left; }
+  #ledger .log td:last-child, #ledger-list td:not(:first-child) { text-align: right; white-space: nowrap; }
+  #ledger-sum { padding: 6px 14px; font-size: 12px; color: #c9a26b; border-bottom: 1px solid #6a5232; }
+  #ledger-list { flex: 1; overflow-y: auto; }
+  #ledger-list th { position: sticky; top: 0; background: #2a1f14; color: #c9a26b; }
+  #ledger-list tr[data-i] { cursor: pointer; }
+  #ledger-list tr[data-i]:hover, #ledger-list tr.sel { background: rgba(201, 162, 107, .18); }
+  #ledger-list small { display: block; color: #a8916a; font-size: 11px; }
   #labels div {
     position: fixed; left: 0; top: 0; color: #fff; font-size: 13px; text-align: center; white-space: nowrap;
     text-shadow: 0 1px 3px #000, 0 0 2px #000; pointer-events: none; display: none;
@@ -62,7 +96,8 @@
   #btn-jump { right: 28px; bottom: 36px; width: 84px; height: 84px; }
   #btn-time { right: 12px; top: 12px; width: 48px; height: 48px; font-size: 18px !important; }
   body.touch #clock { font-size: 11px; margin: 2px 0 0; }
-  body.touch #weather { font-size: 11px; margin: 0; }
+  body.touch #weather, body.touch #purse { font-size: 11px; margin: 0; }
+  #btn-ledger { right: 12px; top: 68px; width: 48px; height: 48px; font-size: 18px !important; }
   #btn-talk { right: 128px; bottom: 96px; width: 68px; height: 68px; opacity: .35; }
   #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
 </style>
@@ -78,9 +113,10 @@
   <div id="place">Millbrook</div>
   <div id="clock"></div>
   <div id="weather"></div>
+  <div id="purse"></div>
   <div class="desktop-only">
     <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
-    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time
+    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time &nbsp; <b>L</b>: ledger
   </div>
 </div>
 <div id="touch-ui">
@@ -88,13 +124,21 @@
   <button id="btn-talk">Talk</button>
   <button id="btn-jump">Jump</button>
   <button id="btn-time">⏩</button>
+  <button id="btn-ledger">📒</button>
 </div>
 <div id="labels"></div>
 <div id="prompt"></div>
 <div id="dialogue">
   <div id="dlg-name"></div>
   <div id="dlg-text"></div>
+  <div id="dlg-choices"></div>
   <div id="dlg-hint">[E] continue</div>
+</div>
+<div id="ledger">
+  <div id="ledger-head"><span>📒 Millbrook Ledger</span><button id="ledger-close">✕</button></div>
+  <div id="ledger-sheet"></div>
+  <div id="ledger-sum"></div>
+  <div id="ledger-list"></div>
 </div>
 <div id="click-overlay">Click to play</div>
 
@@ -292,6 +336,16 @@ const NPCS = [
     dialogue: [
       ['Hay won\'t stack itself.', 'Have you seen my goat? Brown, one horn, terrible temper.'],
       ['Still no goat. If you find her, don\'t look her in the eye.'],
+    ],
+  },
+  {
+    name: 'Master Corwin Vell', role: 'Banker', behavior: 'stand', spot: 'bank',
+    schedule: 'banker',
+    look: { skin: 0xe8c39e, shirt: 0x2a3a2a, pants: 0x2a2a2a, hair: 0x5a5a5a, beard: 0x6a6a6a, hat: 'cap', hatColor: 0x1a1a1a },
+    dialogue: [
+      ['Welcome to the Millbrook Counting House. Every copper counted, every debt remembered.',
+       'Twelve coppers make a silver, twenty silvers make a crown. Write it down. People forget.'],
+      ['Coin sleeps safer in my vault than under your mattress, traveler.'],
     ],
   },
 ];
@@ -572,6 +626,121 @@ const SEASON_WORK = {
   healer:     { winter: 'Coughs and chills all winter. I have barely sat down since Frostmoon.' },
 };
 
+
+
+// ============================================================
+//  MONEY — 1 crown = 20 silver, 1 silver = 12 copper.
+//  Every amount in the code is counted in copper.
+// ============================================================
+const COIN = { crown: 240, silver: 12 };
+function money(c) {
+  c = Math.round(c);
+  const neg = c < 0;
+  c = Math.abs(c);
+  const g = Math.floor(c / COIN.crown), s = Math.floor(c % COIN.crown / COIN.silver), k = c % COIN.silver;
+  const parts = [];
+  if (g) parts.push(g + 'cr');
+  if (s) parts.push(s + 's');
+  if (k || !parts.length) parts.push(k + 'c');
+  return (neg ? '−' : '') + parts.join(' ');
+}
+
+const PRICES = {
+  acre: 480,                       // 2 crowns an acre
+  animals: { chicken: 3, goose: 6, rabbit: 2, pig: 60, sheep: 48, goat: 36, cow: 240, ox: 300, horse: 480, dog: 24, cat: 2, hive: 36 },
+};
+const EXTRA_ANIMALS = { cow: 'cows', ox: 'oxen', horse: 'horses', dog: 'dogs', cat: 'cats', hive: 'beehives' };
+const animalPlural = (type, n) => n === 1 ? (ANIMALS[type]?.single ?? type) : (ANIMALS[type]?.plural ?? EXTRA_ANIMALS[type]);
+
+// What a day of work earns from outside the village (copper), before season and weather
+const JOB_PAY = { farmer: 9, carpenter: 12, woodcutter: 8, weaver: 9, potter: 9, hunter: 9, fisher: 8,
+                  beekeeper: 8, shepherd: 8, healer: 12, cobbler: 10, chandler: 9 };
+const PAY_SEASON = {
+  farmer:     { spring: 0.6, summer: 0.8, autumn: 2, winter: 0.2 },
+  shepherd:   { spring: 1.3, summer: 1.2, winter: 0.6 },
+  woodcutter: { summer: 0.7, autumn: 1.5, winter: 1.4 },
+  hunter:     { spring: 0.6, autumn: 1.6 },
+  fisher:     { summer: 1.3, winter: 0.4 },
+  beekeeper:  { summer: 1.5, autumn: 1.2, winter: 0 },
+  chandler:   { summer: 0.7, winter: 1.6 },
+  healer:     { winter: 1.5 },
+};
+// How wealthy each job tends to be (added to a random roll)
+const JOB_WEALTH = { carpenter: 1, healer: 1, chandler: 0.5, cobbler: 0.5, farmer: 0.5, potter: 0.3, weaver: 0.3,
+                     beekeeper: 0.3, shepherd: 0, woodcutter: -0.3, hunter: -0.3, fisher: -0.5 };
+const TIERS = {
+  poor:        { label: 'Poor',        purse: [4, 30],   bank: [0, 60],     debt: [0.5, 60, 600] },
+  modest:      { label: 'Modest',      purse: [20, 80],  bank: [100, 700],  debt: [0.2, 100, 500] },
+  comfortable: { label: 'Comfortable', purse: [50, 150], bank: [700, 2400], debt: [0.1, 200, 800] },
+  wealthy:     { label: 'Wealthy',     purse: [120, 400], bank: [2400, 9600], debt: [0, 0, 0] },
+};
+const TOOLS = {
+  farmer: ['a plough and harrow', 120], carpenter: ['saws, planes and chisels', 96], woodcutter: ['two good axes', 48],
+  weaver: ['a loom', 144], potter: ['a wheel and kiln', 160], hunter: ['a bow and traps', 60], fisher: ['nets and a boat', 140],
+  beekeeper: ['a smoker and veils', 20], shepherd: ['a crook and shears', 18], healer: ['a still and jars of herbs', 70],
+  cobbler: ['lasts and awls', 40], chandler: ['moulds and a wax pot', 50],
+};
+const VALUABLES = [['a silver brooch', 60], ["grandmother's ring", 120], ['a good wool cloak', 30], ['a copper kettle', 18],
+  ['an old sword', 90], ['a lute', 48], ['a carved chest', 36], ['a pewter tea set', 40], ['a gold locket', 240],
+  ['a book of hours', 180], ['a feather bed', 50], ['a mirror of real glass', 150]];
+
+// Who sells what in the village: a name (one person) or a job (any villager who does it)
+const GOODS = {
+  bread:    { seller: 'Marta',      price: 1 },
+  fruit:    { seller: 'Old Tom',    price: 1 },
+  fish:     { seller: 'Nell',       price: 2 },
+  cloth:    { seller: 'Osric',      price: 14 },
+  remedy:   { seller: 'Wren',       price: 6 },
+  ale:      { seller: 'Hilda',      price: 1 },
+  ironwork: { seller: 'Gerrit',     price: 10 },
+  boots:    { seller: 'cobbler',    price: 16 },
+  pots:     { seller: 'potter',     price: 5 },
+  candles:  { seller: 'chandler',   price: 1 },
+  firewood: { seller: 'woodcutter', price: 2 },
+  honey:    { seller: 'beekeeper',  price: 3 },
+  repairs:  { seller: 'carpenter',  price: 18 },
+  linen:    { seller: 'weaver',     price: 8 },
+  tonic:    { seller: 'healer',     price: 5 },
+};
+
+// The village's own people with special jobs. pay: daily income from travelers/outside,
+// salary: monthly, paid by an institution. owns: [thing, value].
+const SPECIAL_ACCOUNTS = {
+  'Bram':               { tier: 'modest', salary: [240, 'treasury'] },
+  'Marta':              { tier: 'comfortable', pay: 5, owns: [['the bread stall and a brick oven', 600]] },
+  'Old Tom':            { tier: 'comfortable', pay: 3, land: 6, owns: [['the orchard by the standing stones', 0]] },
+  'Nell':               { tier: 'modest', pay: 4, owns: [['a fishing boat', 140]] },
+  'Osric':              { tier: 'wealthy', pay: 9, landlord: true, owns: [['the cloth stall and a dye shed', 900]] },
+  'Wren':               { tier: 'modest', pay: 5, owns: [['a locked cabinet nobody has seen inside', 0]] },
+  'Gerrit':             { tier: 'comfortable', pay: 14, owns: [['the forge', 7200]] },
+  'Hilda':              { tier: 'wealthy', pay: 10, landlord: true, owns: [['The Sleepy Boar', 24000]] },
+  'Brother Aldric':     { tier: 'poor', salary: [120, 'chapel'] },
+  'Granny Agna':        { tier: 'comfortable', elder: true, owns: [['a cottage by the well', 4800]] },
+  'Captain Joss':       { tier: 'modest', salary: [360, 'treasury'] },
+  'Lise':               { tier: 'modest', pay: 3 },
+  'Finn':               { tier: 'poor', pay: 3, owns: [['a lute with one cracked string', 40]] },
+  'Bert':               { tier: 'poor', pay: 2, debt: 900 },
+  'Wim':                { tier: 'modest', profession: 'farmer', land: 10, animals: { ox: 1, goat: 1 } },
+  'Master Corwin Vell': { tier: 'wealthy', salary: [480, 'bank'], owns: [['a house behind the Counting House', 9600]] },
+};
+// What the traveler can buy. [item, price, special action]
+const SHOP = {
+  'Marta':   [['a honey loaf', 2], ['a meat pie', 4]],
+  'Old Tom': [['an apple', 1], ['a basket of plums', 5]],
+  'Nell':    [['a smoked trout', 4]],
+  'Osric':   [['a linen shirt', 14], ['a wool cloak (not blue)', 30]],
+  'Wren':    [['a healing salve', 8], ['a "stronger" tea', 36]],
+  'Gerrit':  [['a hunting knife', 24]],
+  'Hilda':   [['a mug of ale', 1], ['a room for the night', 2, 'sleep']],
+};
+const MONEY_LINES = {
+  debt:   ['The Counting House wants its money back. I want a lot of things.', 'Between you and me, I owe more than I own. Don\'t tell my neighbors.'],
+  rich:   ['Business is good. Very good, in fact.', 'Some of us planned ahead, traveler. Coin likes people who plan.'],
+  broke:  ['Not a copper to my name until the end of the week.', 'If you see a copper on the road, it is mine. Probably.'],
+  banked: ['Just came from the Counting House. Corwin counts every copper twice.', 'Coin is safer in the vault than in my boot.'],
+  rent:   ['Rent is due on the first. Again. It is always the first.'],
+  queue:  ['Waiting my turn at the Counting House.'],
+};
 
 // ============================================================
 //  SCENE, RENDERER, LIGHTS
@@ -1203,9 +1372,11 @@ function animalPen(g, x0, x1, z0, z1, type) { // z0 < z1
   g.updateMatrixWorld(true);
   const a = g.localToWorld(new THREE.Vector3(x0 + 0.5, 0, z0 + 0.5)), b = g.localToWorld(new THREE.Vector3(x1 - 0.5, 0, z1 - 0.5));
   const bounds = { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
-  for (let i = randInt(...ANIMALS[type].count); i > 0; i--) {
+  const count = randInt(...ANIMALS[type].count);
+  for (let i = count; i > 0; i--) {
     spawnAnimal(type, between(bounds.minX, bounds.maxX), between(bounds.minZ, bounds.maxZ), bounds);
   }
+  return count;
 }
 function vegPatch(g, x0, x1, z0, z1, veg) {
   g.updateMatrixWorld(true);
@@ -1360,6 +1531,7 @@ function buildLot(g, w, d, yard, h) {
   workers.slice(0, 2).forEach((p, i) => {
     const sx = i ? 1 : -1, ax = sx * (w / 2 + 1.25), prof = PROFESSIONS[p.profession];
     PROPS[prof.prop](g, ax, h.members.map(m => m.favColor));
+    if (prof.prop === 'hives') (h.hiveOwners ??= []).push({ owner: p, count: 2 });
     spot(p, ax, d / 2 + 0.9, Math.PI);
     if (prof.sign) { // shop sign by the road
       add(g, box(0.15, 2.4, 0.15), BEAM, sx * 2.6, 1.2, front + 0.35);
@@ -1378,11 +1550,12 @@ function buildLot(g, w, d, yard, h) {
   const seg = bwid / Math.max(1, parts.length);
   parts.forEach((part, i) => {
     const x0 = -bwid / 2 + i * seg + (i ? 0.3 : 0), x1 = -bwid / 2 + (i + 1) * seg - (i < parts.length - 1 ? 0.3 : 0);
-    if (part === 'pen') { animalPen(g, x0, x1, z0, z1, animalFans[0].animal); spot(animalFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
+    if (part === 'pen') { h.pen = { type: animalFans[0].animal, owner: animalFans[0], count: animalPen(g, x0, x1, z0, z1, animalFans[0].animal) }; spot(animalFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
     else { vegPatch(g, x0, x1, z0, z1, vegFans[0].veg); spot(vegFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
   });
   if (beeFans.length && !workers.some(p => p.profession === 'beekeeper')) {
     for (const sx of [-1, 1]) hive(g, sx * (w / 2 + 1.3), -d / 2 - 1.2);
+    (h.hiveOwners ??= []).push({ owner: beeFans[0], count: 2 });
     spot(beeFans[0], w / 2 + 1.3, -d / 2 - 0.6, Math.PI, 'back');
   }
 
@@ -1391,6 +1564,7 @@ function buildLot(g, w, d, yard, h) {
 
 // Every house remembers its doors, garden gate and road, so people can walk home
 const HOUSES = [];
+const HOUSEHOLDS = []; // { h: family, house }
 const ROAD_IDS = { north: 0, south: 1, east: 2, west: 3 };
 const roadPoint = (road, t) => ({ x: ROADS[road][0] * t, z: ROADS[road][1] * t });
 
@@ -1411,7 +1585,7 @@ function placeResidents(g, d, yard, h, spots, house) {
 
   g.updateMatrixWorld(true);
   for (const p of visible) {
-    const def = { name: `${p.first} ${p.surname}`, role: roleLabel(p), look: lookFor(p, h),
+    const def = { person: p, name: `${p.first} ${p.surname}`, role: roleLabel(p), look: lookFor(p, h),
                   dialogue: residentDialogue(p, h), speed: AGE_GROUPS[p.group].speed,
                   schedule: scheduleFor(p), hours: hoursFor(p), profession: p.retired ? null : p.profession,
                   social: rand() < (p.group === 'adult' ? 0.45 : p.group === 'elder' ? 0.2 : 0),
@@ -1463,6 +1637,7 @@ ROADS.forEach(([dx, dz], road) => {
       house.inside = { kind: 'inside', ...house.door, path: [house.door, house.gate], road, t: dist };
       HOUSES.push(house);
       placeResidents(g, d, yard, h, spots, house);
+      HOUSEHOLDS.push({ h, house });
     }
   }
 });
@@ -1664,6 +1839,22 @@ for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
   if (offRoad && outsideVillage) { tree(x, z); placed++; }
 }
 
+// --- The Counting House (the bank), north of the plaza ---
+{
+  const w = 9, d = 6;
+  const g = makeHouse({ x: 12.5, z: -25, facing: [0, 1], w, d, h: 5.2, wall: 0xd6d0c2, roof: 0x4a5560, shutter: 0x2a4a3a });
+  const sign = makeSign('Counting House', 3.4, 0.7);
+  sign.position.set(0, 3.25, d / 2 + 0.1);
+  g.add(sign);
+  for (const sx of [-1, 1]) addCollider(add(g, box(0.6, 3.6, 0.6), 0xe8e2d4, sx * 1.6, 1.8, d / 2 + 0.5)); // pillars
+  const coin = add(g, cyl(0.45, 0.45, 0.08, 16), 0xe8c04a, 0, 4.3, d / 2 + 0.06, 0x5a4000);
+  coin.rotation.x = Math.PI / 2;
+  addCollider(add(g, box(1.6, 1.0, 0.7), WOOD, -2.6, 0.5, d / 2 + 1.9));     // the banker's desk
+  add(g, box(0.5, 0.12, 0.35), 0xe8e2d0, -2.4, 1.06, d / 2 + 1.9);          // the ledger book
+  add(g, cyl(0.12, 0.12, 0.12, 8), 0xe8c04a, -3.0, 1.06, d / 2 + 1.9);       // a stack of coins
+  SPOTS.bank = spotFrom(g, -2.6, d / 2 + 1.0);
+}
+
 // ============================================================
 //  PLACES — where people go during the day. Each place knows how to walk
 //  from it to a road (path + road + t = distance along the road).
@@ -1673,6 +1864,8 @@ const TAVERN_PLACE = { kind: 'wander', x: -23, z: -16.5, radius: 3.5, path: [pt(
 const CHAPEL_PLACE = { kind: 'wander', x: 24, z: -11, radius: 5, path: [pt(24, -11)], road: 2, t: 24, faceTo: pt(28, -18.5) };
 const PLAZA_PLACE  = { kind: 'wander', x: 0, z: 0, radius: 14, path: [pt(0, 12)], road: 1, t: 12 };
 const TAVERN_INSIDE = { kind: 'inside', x: -24, z: -20.3, path: [pt(-24, -20.3), pt(-22, -15)], road: 3, t: 22 };
+const BANK_PLACE   = { kind: 'wander', x: 12.5, z: -18.6, radius: 1.6, path: [pt(12.5, -18.6), pt(4, -18.6)], road: 0, t: 18.6, faceTo: pt(10, -20) };
+const BANK_INSIDE  = { kind: 'inside', x: 12.5, z: -21.6, path: [pt(12.5, -21.6), pt(12.5, -18.6), pt(4, -18.6)], road: 0, t: 18.6 };
 const CHAPEL_INSIDE = { kind: 'inside', x: 28, z: -18.3, path: [pt(28, -18.3), pt(26.5, -15)], road: 2, t: 26.5 };
 
 // How to get from each named spot to a road
@@ -1683,6 +1876,7 @@ const SPOT_ACCESS = {
   tavern: { path: [pt(-22, -15)], road: 3, t: 22 },
   chapel: { path: [pt(26.5, -15)], road: 2, t: 26.5 },
   well:   { path: [], road: 1, t: 3 },
+  bank:   { path: [pt(9.9, -18.4), pt(4, -18.4)], road: 0, t: 18.4 },
 };
 function plazaAccess(x, z) { // market stalls: step outward, then to the nearest road
   const r = Math.hypot(x, z);
@@ -1701,7 +1895,8 @@ for (const def of NPCS) {
     const a = def.access, c = pt(...def.home);
     work = { kind: 'wander', x: c.x, z: c.z, radius: def.radius, path: [c, ...a.path.map(([x, z]) => pt(x, z))], road: ROAD_IDS[a.road], t: a.t };
   }
-  const home = def.spot === 'tavern' ? TAVERN_INSIDE : def.spot === 'chapel' ? CHAPEL_INSIDE : pick(HOUSES).inside;
+  const home = def.spot === 'tavern' ? TAVERN_INSIDE : def.spot === 'chapel' ? CHAPEL_INSIDE
+             : def.spot === 'bank' ? BANK_INSIDE : pick(HOUSES).inside;
   def.places = { work, home };
 }
 
@@ -1871,7 +2066,9 @@ const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n 
 const MOON_ICONS = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
 
 function advanceTime(dt) {
-  const dh = dt * 24 / (CFG.dayLengthMinutes * 60) * (gameTime.fast ? CFG.fastForward : 1);
+  advanceHours(dt * 24 / (CFG.dayLengthMinutes * 60) * (gameTime.fast ? CFG.fastForward : 1));
+}
+function advanceHours(dh) {
   gameTime.hour += dh;
   if (gameTime.hour >= 24) {
     gameTime.hour -= 24;
@@ -2084,7 +2281,7 @@ tint(mat(0x7cb35a, 0, 'ground'), 0.92, 0.2,   // grass: fresh in spring, dry in 
   [[0.5, 0x7cb35a], [3.5, 0x86b850], [5.5, 0x9ab04a], [7.5, 0xa8a050], [9.2, 0x8a9468], [12.5, 0x86a060]]);
 tint(mat(0xb8ab94, 0, 'ground'), 0.85, 0.35);  // plaza
 tint(mat(0xa58a62, 0, 'ground'), 0.8, 0.4);    // roads (mud!)
-for (const c of new Set([...ROOF_COLORS, 0x55606e])) tint(mat(c, 0, 'roof'), 0.95, 0.25);
+for (const c of new Set([...ROOF_COLORS, 0x55606e, 0x4a5560])) tint(mat(c, 0, 'roof'), 0.95, 0.25);
 for (const c of [...GREENS, 0x3f8f4a, 0x357a3f, 0x4a9a4a]) tint(mat(c, 0, 'foliage'), 0.55, 0);
 for (const c of [...GREENS, 0x2f6f2f]) tint(mat(c, 0, 'bush'), 0.5, 0);
 for (const T of Object.values(TREES)) tint(mat(T.leaf, 0, 'canopy'), 0.45, 0, T.keys);
@@ -2238,15 +2435,308 @@ function updateWeather(dt, time) {
   applySeason();
 }
 
+
+// ============================================================
+//  ECONOMY — every grown-up has a purse, maybe a bank account and debts,
+//  land, animals and belongings. Villagers buy from each other every day,
+//  pay rent and taxes each month, and walk to the Counting House when
+//  they need to deposit, withdraw or borrow.
+// ============================================================
+let econSeed = 4242; // its own random numbers, so the village layout never changes
+const erand = () => (econSeed = (econSeed * 16807) % 2147483647) / 2147483647;
+const epick = (arr) => arr[Math.floor(erand() * arr.length)];
+const erange = (a, b) => Math.round(a + erand() * (b - a));
+const ROAD_NAMES = ['North Road', 'South Road', 'East Road', 'West Road'];
+
+const ACCOUNTS = [];
+function makeAccount(name, role, extra = {}) {
+  const acc = { name, role, kind: 'person', tier: 'modest', purse: 0, bank: 0, debt: 0, land: 0, landRentedOut: 0,
+                home: null, animals: {}, items: [], log: [], pay: 0, salary: null, profession: null, social: false,
+                dependents: 0, errand: null, npc: null, lastBank: -1, ...extra };
+  ACCOUNTS.push(acc);
+  return acc;
+}
+// Institutions keep their coin in the vault ("purse")
+const TREASURY = makeAccount('Village Treasury', 'Paid by taxes', { kind: 'institution', purse: 4800 });
+const CHAPEL   = makeAccount('Chapel of the Light', 'Alms and tithes', { kind: 'institution', purse: 600 });
+const BANK     = makeAccount('Millbrook Counting House', 'The bank', { kind: 'institution', purse: 12000 });
+const INSTITUTIONS = { treasury: TREASURY, chapel: CHAPEL, bank: BANK };
+const PLAYER_ACC = makeAccount('You', 'Traveler', { kind: 'player', purse: 42, hasAccount: false });
+
+function addLog(acc, text, amount) {
+  const c = gameTime.cal;
+  acc.log.unshift({ when: `${c.day} ${c.monthName}`, text, amount });
+  if (acc.log.length > 14) acc.log.pop();
+}
+// Hands coin from one purse to another (and writes it in both ledgers)
+function pay(from, to, amount, what) {
+  amount = Math.round(amount);
+  if (amount <= 0 || from.purse < amount) return false;
+  from.purse -= amount; to.purse += amount;
+  addLog(from, `${what} → ${to.name}`, -amount);
+  addLog(to, `${what} ← ${from.name}`, amount);
+  return true;
+}
+function earn(acc, amount, what) {
+  amount = Math.round(amount);
+  if (amount <= 0) return;
+  acc.purse += amount;
+  addLog(acc, what, amount);
+}
+
+function rollTier(score) { return score < 0.4 ? 'poor' : score < 1.3 ? 'modest' : score < 2.1 ? 'comfortable' : 'wealthy'; }
+function fillWealth(acc, tier) {
+  const T = TIERS[tier];
+  acc.tier = tier;
+  acc.purse = erange(...T.purse);
+  acc.bank = tier === 'poor' && erand() < 0.7 ? 0 : erange(...T.bank);
+  if (erand() < T.debt[0]) acc.debt = erange(T.debt[1], T.debt[2]);
+  const valuables = { poor: 0, modest: 1, comfortable: 2, wealthy: 3 }[tier];
+  for (let i = erange(0, valuables); i > 0; i--) {
+    const v = epick(VALUABLES);
+    if (!acc.items.some(it => it[0] === v[0])) acc.items.push([...v]);
+  }
+}
+const addAnimals = (acc, type, n) => { if (n > 0) acc.animals[type] = (acc.animals[type] ?? 0) + n; };
+
+// --- villagers' accounts, from their households ---
+for (const hh of HOUSEHOLDS) {
+  const { h, house } = hh;
+  const grown = h.members.filter(p => p.group === 'adult' || p.group === 'elder');
+  const earners = grown.filter(p => !p.retired);
+  const kids = h.members.filter(p => p.group === 'child' || p.group === 'teen');
+  for (const p of grown) {
+    const prof = p.retired ? null : p.profession;
+    const acc = makeAccount(`${p.first} ${p.surname}`, roleLabel(p), { person: p, profession: prof, house });
+    fillWealth(acc, rollTier((prof ? JOB_WEALTH[prof] ?? 0 : 0.2) + erand() * 2.2 + (p.group === 'elder' ? 0.4 : 0)));
+    if (prof) acc.items.push([...TOOLS[prof]]);
+    acc.pay = prof ? JOB_PAY[prof] * (0.85 + erand() * 0.35) : 0;
+    acc.dependents = prof && earners.length ? kids.length / earners.length : 0;
+    acc.social = erand() < (p.group === 'adult' ? 0.45 : 0.2);
+    if (prof === 'farmer') {
+      acc.land = erange(5, 14) + (acc.tier === 'wealthy' ? 8 : 0);
+      if (acc.tier !== 'poor') addAnimals(acc, 'ox', 1);
+      addAnimals(acc, 'cow', erange(acc.tier === 'poor' ? 0 : 1, 3));
+      if (acc.tier === 'wealthy') addAnimals(acc, 'horse', 1);
+    } else if (prof === 'shepherd') {
+      acc.land = erange(4, 10);
+      addAnimals(acc, 'sheep', erange(12, 40));
+    } else if (prof === 'beekeeper') {
+      acc.land = 1;
+    } else acc.land = erand() < 0.3 ? 1 : 0;
+    if (prof === 'hunter') addAnimals(acc, 'dog', erange(1, 2));
+    else if (erand() < 0.15) addAnimals(acc, 'dog', 1);
+    if (erand() < 0.25) addAnimals(acc, 'cat', 1);
+    if (acc.tier === 'wealthy') acc.land += erange(4, 12), acc.landlord = true;
+    p.account = acc;
+  }
+  // the yard: pen animals and hives belong to whoever keeps them
+  if (h.pen?.owner.account) addAnimals(h.pen.owner.account, h.pen.type, h.pen.count);
+  for (const hv of h.hiveOwners ?? []) if (hv.owner.account) addAnimals(hv.owner.account, 'hive', hv.count);
+  // the house: the richest grown-up owns it (or rents it), the rest share it
+  if (grown.length) {
+    const head = [...grown].sort((a, b) => Object.keys(TIERS).indexOf(b.account.tier) - Object.keys(TIERS).indexOf(a.account.tier))[0];
+    const value = Math.round(4000 + h.members.length * 500 + erand() * 3000);
+    const rents = head.account.tier === 'poor' ? erand() < 0.7 : head.account.tier === 'modest' ? erand() < 0.3 : false;
+    head.account.home = rents ? { type: 'rents', value, rent: erange(36, 60), road: house.road }
+                              : { type: 'owns', value, road: house.road };
+    for (const p of grown) if (p !== head) p.account.home = { type: 'shares', with: head.account, road: house.road };
+  }
+  // teens keep a little purse of their own (children don't)
+  for (const p of kids.filter(k => k.group === 'teen')) {
+    p.account = makeAccount(`${p.first} ${p.surname}`, 'Youth', { kind: 'youth', person: p, purse: erange(1, 15), house,
+      home: { type: 'family', road: house.road } });
+  }
+}
+
+// --- special villagers ---
+for (const def of NPCS) {
+  if (def.person) { def.account = def.person.account ?? null; continue; }
+  const S = SPECIAL_ACCOUNTS[def.name];
+  if (!S) continue;
+  const acc = makeAccount(def.name, def.role, { profession: S.profession ?? null, social: !!def.social });
+  fillWealth(acc, S.tier);
+  acc.pay = S.pay ?? (S.profession ? JOB_PAY[S.profession] : 0);
+  if (S.salary) acc.salary = { amount: S.salary[0], from: INSTITUTIONS[S.salary[1]] };
+  if (S.debt) acc.debt = S.debt;
+  acc.land = S.land ?? 0;
+  for (const [k, n] of Object.entries(S.animals ?? {})) addAnimals(acc, k, n);
+  for (const o of S.owns ?? []) acc.items.push([...o]);
+  acc.landlord = !!S.landlord;
+  if (S.profession) acc.items.push([...TOOLS[S.profession]]);
+  acc.home = def.spot === 'tavern' ? { type: 'lives', where: 'above The Sleepy Boar' }
+           : def.spot === 'chapel' ? { type: 'lives', where: 'in the chapel' }
+           : def.spot === 'bank' ? { type: 'lives', where: 'behind the Counting House' }
+           : { type: 'lodges', where: 'in a room on the ' + epick(ROAD_NAMES) };
+  def.account = acc;
+}
+
+// --- landlords: tenants pay them, and they rent spare fields to farmers ---
+const LANDLORDS = ACCOUNTS.filter(a => a.landlord);
+for (const a of ACCOUNTS) if (a.home?.type === 'rents') a.home.landlord = epick(LANDLORDS);
+for (const l of LANDLORDS.filter(l => l.land > 3)) {
+  const farmers = ACCOUNTS.filter(a => a.profession === 'farmer' && a !== l);
+  if (farmers.length) { l.landRentedOut = Math.floor(l.land / 2); l.fieldTenant = epick(farmers); }
+}
+
+// --- worth ---
+const animalWorth = (acc) => Object.entries(acc.animals).reduce((s, [k, n]) => s + (PRICES.animals[k] ?? 0) * n, 0);
+function netWorth(acc) {
+  return acc.purse + acc.bank - acc.debt + acc.land * PRICES.acre + animalWorth(acc)
+       + acc.items.reduce((s, it) => s + it[1], 0) + (acc.home?.type === 'owns' ? acc.home.value : 0);
+}
+const dailyNeed = (acc) => acc.kind === 'person' ? 2 * (1 + acc.dependents) + 1 : 1;
+
+// --- the Counting House ---
+const bankOpen = () => !gameTime.cal.restDay && gameTime.hour >= 9 && gameTime.hour < 16;
+function bankNeed(acc) {
+  if (acc.kind !== 'person') return null;
+  const need = dailyNeed(acc) * 10;
+  if (acc.debt > 0 && acc.purse > need * 2) return 'repay';
+  if (acc.purse > need * 3) return 'deposit';
+  if (acc.purse < need * 0.6) return acc.bank > 0 ? 'withdraw' : acc.debt < 1200 ? 'loan' : null;
+  return null;
+}
+// Does whatever the person came to do. Returns a short description.
+function bankVisit(acc) {
+  const need = dailyNeed(acc) * 10, what = bankNeed(acc);
+  acc.errand = null;
+  acc.lastBank = gameTime.day;
+  if (acc.npc) acc.npc.errand = null;
+  let amount = 0;
+  switch (what) {
+    case 'repay':
+      amount = Math.min(acc.debt, acc.purse - need);
+      acc.purse -= amount; acc.debt -= amount; BANK.purse += amount;
+      addLog(acc, 'Repaid the Counting House', -amount); addLog(BANK, `Loan repaid by ${acc.name}`, amount);
+      break;
+    case 'deposit':
+      amount = acc.purse - Math.round(need * 1.5);
+      acc.purse -= amount; acc.bank += amount; BANK.purse += amount;
+      addLog(acc, 'Deposited at the Counting House', -amount); addLog(BANK, `Deposit by ${acc.name}`, amount);
+      break;
+    case 'withdraw':
+      amount = Math.min(acc.bank, need - acc.purse, BANK.purse);
+      acc.bank -= amount; acc.purse += amount; BANK.purse -= amount;
+      addLog(acc, 'Withdrew from the Counting House', amount); addLog(BANK, `Withdrawal by ${acc.name}`, -amount);
+      break;
+    case 'loan':
+      amount = Math.min(epick([120, 240, 360]), BANK.purse);
+      acc.debt += amount; acc.purse += amount; BANK.purse -= amount;
+      addLog(acc, 'Borrowed from the Counting House', amount); addLog(BANK, `Loan to ${acc.name}`, -amount);
+      break;
+  }
+  return what;
+}
+
+// --- buying and selling between villagers ---
+const SELLERS = {};
+function sellerFor(good) {
+  const g = GOODS[good];
+  if (!(good in SELLERS)) {
+    SELLERS[good] = ACCOUNTS.filter(a => a.kind === 'person' && (a.name === g.seller || a.profession === g.seller));
+  }
+  return SELLERS[good].length ? epick(SELLERS[good]) : null;
+}
+function buy(acc, good, qty = 1) {
+  const seller = sellerFor(good);
+  if (!seller || seller === acc) return false;
+  const ok = pay(acc, seller, GOODS[good].price * qty, cap(good));
+  if (!ok && acc.bank > 0 && !acc.npc) bankVisit(acc); // off-screen folk sort it out at once
+  return ok;
+}
+
+// --- one day of earning and spending ---
+function endOfDay(dayIndex) {
+  const c = calendarInfo(dayIndex), wet = econDay.wet, cold = econDay.temp < 8;
+  for (const acc of ACCOUNTS) {
+    if (acc.kind === 'youth') { // helps the family, earns a copper now and then
+      if (!c.restDay && erand() < 0.3) earn(acc, 1, 'Helped at home');
+      continue;
+    }
+    if (acc.kind !== 'person') continue;
+    // income
+    if (acc.pay && !c.restDay) {
+      const season = PAY_SEASON[acc.profession]?.[c.season] ?? 1;
+      const outdoor = acc.profession && !INDOOR_JOBS.includes(acc.profession);
+      const amount = acc.pay * season * (wet && outdoor ? 0.5 : 1) * (econDay.festival ? 0.5 : 1);
+      earn(acc, amount, acc.profession ? `A day's work (${PROFESSIONS[acc.profession].label})` : 'Sales to travelers');
+    }
+    // food for the household
+    const eaters = Math.max(1, Math.round(1 + acc.dependents));
+    buy(acc, 'bread', eaters);
+    if (erand() < 0.5) buy(acc, 'fruit', eaters);
+    if (erand() < 0.3) buy(acc, 'fish', eaters);
+    // the rest of life
+    if (cold && acc.home?.type !== 'shares' && erand() < 0.8) buy(acc, 'firewood');
+    if (erand() < (c.season === 'winter' ? 0.6 : 0.2)) buy(acc, 'candles');
+    if (erand() < 0.1) buy(acc, 'honey');
+    if (erand() < 0.02) buy(acc, 'boots');
+    if (erand() < 0.025) buy(acc, 'cloth');
+    if (erand() < 0.03) buy(acc, 'linen');
+    if (erand() < 0.02) buy(acc, 'pots');
+    if (erand() < 0.02) buy(acc, 'repairs');
+    if (erand() < 0.02) buy(acc, 'ironwork');
+    if (erand() < (c.season === 'winter' ? 0.08 : 0.03)) buy(acc, erand() < 0.5 ? 'remedy' : 'tonic');
+    if (acc.social && acc.purse > dailyNeed(acc) * 3 && erand() < 0.55) buy(acc, 'ale', erange(1, 4));
+    if (c.restDay && acc.purse > 6) pay(acc, CHAPEL, acc.tier === 'wealthy' ? 3 : 1, 'Tithe');
+  }
+  // whoever meant to go to the Counting House today and didn't make it goes before closing
+  if (!c.restDay) for (const acc of ACCOUNTS) if (acc.errand && acc.npc) bankVisit(acc);
+  if (c.day === CALENDAR.daysPerMonth) endOfMonth();
+}
+
+function endOfMonth() {
+  for (const acc of ACCOUNTS) {
+    if (acc.home?.type === 'rents' && acc.home.landlord) pay(acc, acc.home.landlord, acc.home.rent, 'Rent');
+    if (acc.landRentedOut && acc.fieldTenant) pay(acc.fieldTenant, acc, acc.landRentedOut * 3, `Rent for ${acc.landRentedOut} acres`);
+    if (acc.kind === 'person') {
+      const tax = (acc.home?.type === 'owns' ? 12 : 0) + Math.round(acc.land * 2);
+      if (tax) pay(acc, TREASURY, tax, 'Hearth and land tax');
+    }
+    if (acc.salary) pay(acc.salary.from, acc, acc.salary.amount, 'Wages');
+    // the Counting House pays 1% a month on savings and charges 3% on loans
+    if (acc.bank > 0 && BANK.purse > 0) { const i = Math.round(acc.bank * 0.01); acc.bank += i; BANK.purse -= i; if (i) addLog(acc, 'Interest on savings', i); }
+    if (acc.debt > 0) { const i = Math.round(acc.debt * 0.03); acc.debt += i; if (i) addLog(acc, 'Interest added to the loan', -i); }
+  }
+  if (PLAYER_ACC.bank > 0) PLAYER_ACC.bank += Math.round(PLAYER_ACC.bank * 0.01);
+}
+
+// morning: people decide whether they need the Counting House today
+function morningErrands() {
+  for (const acc of ACCOUNTS) {
+    acc.errand = bankNeed(acc);
+    if (acc.npc) acc.npc.errand = acc.errand;
+  }
+}
+// noon: what kind of day it is (for pay), and the people we never see go to the bank
+const econDay = { wet: false, temp: 10, festival: false };
+function noonEconomy() {
+  Object.assign(econDay, { wet: climate.rain > 0.35 || climate.snow > 0.45, temp: climate.temp, festival: !!gameTime.cal.festival });
+  if (bankOpen()) for (const acc of ACCOUNTS) if (acc.errand && !acc.npc) bankVisit(acc);
+}
+const econClock = { day: gameTime.day, dawn: gameTime.hour >= 6, noon: gameTime.hour >= 12 };
+function updateEconomy() {
+  if (gameTime.day !== econClock.day) {
+    endOfDay(econClock.day);
+    Object.assign(econClock, { day: gameTime.day, dawn: false, noon: false });
+  }
+  if (!econClock.dawn && gameTime.hour >= 6) { econClock.dawn = true; morningErrands(); }
+  if (!econClock.noon && gameTime.hour >= 12) { econClock.noon = true; noonEconomy(); }
+}
+morningErrands();
+
 // ============================================================
 //  DAILY ROUTINES — where each NPC wants to be right now:
 //  'work' | 'home' | 'tavern' | 'chapel' | 'plaza'
 // ============================================================
+const NO_ERRANDS = ['guard', 'banker', 'innkeeper', 'priest', 'child', 'teen'];
 function desiredPlace(n) {
   const h = gameTime.hour, c = gameTime.cal, d = n.def, w = climate;
   const at = (a, b) => h >= a && h < b;
   const curfew = c.newMoon ? 20 : 23;                         // moonless nights: folk bar their doors early
-  const goesOut = d.social || (c.fullMoon && d.moonStruck);   // full moon: the inn gets busy
+  const broke = n.account?.kind === 'person' && n.account.purse < dailyNeed(n.account) * 2;
+  const goesOut = (d.social || (c.fullMoon && d.moonStruck)) && !broke; // full moon: the inn gets busy; no coin, no ale
   const evening = (from) => (h >= from && h < curfew && goesOut) ? 'tavern' : 'home';
   const service = c.restDay && at(9, 11);                     // Lightsday morning: everyone to the chapel
   const storm = w.weather === 'storm' && w.rain > 0.5;
@@ -2255,8 +2745,11 @@ function desiredPlace(n) {
   const shelter = () => d.social ? 'tavern' : 'home';
   const fest = c.festival && at(c.festival.from, c.festival.to) && !storm; // the whole village gathers
 
+  if (n.errand && !fest && !storm && bankOpen() && h < 15.5 && !NO_ERRANDS.includes(d.schedule)) return 'bank';
+
   switch (d.schedule) {
     case 'guard':     return 'work';                          // rain or shine
+    case 'banker':    if (fest) return 'plaza'; return bankOpen() ? 'work' : evening(16);
     case 'innkeeper': return h >= 9 || h < 1 ? 'work' : 'home';
     case 'priest':    if (fest) return 'plaza'; return at(6, 21) ? 'work' : 'home';
     case 'bard':
@@ -2359,7 +2852,7 @@ const npcs = NPCS.map((def) => {
   const n = makeCharacter(def.look, 0, 0, 0);
   Object.assign(n, {
     def, target: null, wait: Math.random() * 3, blockedTime: 0, routeIndex: 0, talkCount: 0,
-    places: { ...def.places, tavern: TAVERN_PLACE, chapel: CHAPEL_PLACE, plaza: PLAZA_PLACE },
+    places: { ...def.places, tavern: TAVERN_PLACE, chapel: CHAPEL_PLACE, plaza: PLAZA_PLACE, bank: BANK_PLACE },
     placeKey: null, route: [], hidden: false, hideTimer: 0, scheduleTimer: Math.random(), stuckTime: 0,
   });
   // start the game already where they want to be
@@ -2429,6 +2922,10 @@ function updateNPC(n, dt, time) {
   const boost = gameTime.fast ? 3 : 1; // walk faster while time is fast-forwarded
   let dirX = 0, dirZ = 0, face = null, speed = (n.def.speed ?? 1.4) * boost * (climate.snowCover > 0.5 ? 0.8 : 1);
   const traveling = n.route.length > 0;
+  if (n.placeKey === 'bank' && !traveling && !talking && (n.bankTime = (n.bankTime ?? 0) + dt * boost) > 4) {
+    n.bankTime = 0;
+    if (n.account) bankVisit(n.account); else n.errand = null;
+  }
 
   if (talking) face = Math.atan2(toPX, toPZ);
   else if (traveling) {
@@ -2518,6 +3015,7 @@ function contextLine(n) {
   if (n.def.schedule === 'watcher' && c.fullMoon && night) return 'Look at the water, child. Look! I told them. I told them all.';
   const f = c.festival, w = climate, kid = ['child', 'teen'].includes(n.def.schedule);
   if (f && h >= f.from - 4 && h < f.to) return f.line;
+  if (n.placeKey === 'bank') return oneOf(MONEY_LINES.queue);
   if (night) {
     if (c.newMoon) return 'No moon tonight. Folk here bar their doors on moonless nights. You should too.';
     if (c.fullMoon) return 'Full moon tonight. Have you looked at the well? Go on. Look.';
@@ -2530,6 +3028,14 @@ function contextLine(n) {
     if (w.fog > 0.6) return oneOf(WEATHER_LINES.fog);
     if (w.temp > 27) return oneOf(WEATHER_LINES.hot);
     if (w.temp < -3) return oneOf(WEATHER_LINES.cold);
+  }
+  const acc = n.account;
+  if (acc?.kind === 'person' && Math.random() < 0.35) {
+    if (acc.lastBank === gameTime.day) return oneOf(MONEY_LINES.banked);
+    if (acc.debt > 0 && acc.debt > acc.purse + acc.bank) return oneOf(MONEY_LINES.debt);
+    if (acc.purse < dailyNeed(acc) * 2) return oneOf(MONEY_LINES.broke);
+    if (acc.home?.type === 'rents' && c.day >= 24) return oneOf(MONEY_LINES.rent);
+    if (acc.tier === 'wealthy') return oneOf(MONEY_LINES.rich);
   }
   const work = SEASON_WORK[n.def.profession]?.[c.season];
   if (work && n.placeKey === 'work' && Math.random() < 0.6) return work;
@@ -2548,7 +3054,7 @@ const dlgName = document.getElementById('dlg-name');
 const dlgText = document.getElementById('dlg-text');
 const dlgHint = document.getElementById('dlg-hint');
 const promptEl = document.getElementById('prompt');
-const dialogue = { npc: null, lines: [], index: 0, shown: 0 };
+const dialogue = { npc: null, lines: [], index: 0, shown: 0, choices: [], choicesShown: false };
 
 function startDialogue(n) {
   const convs = n.def.dialogue;
@@ -2557,6 +3063,8 @@ function startDialogue(n) {
   dialogue.lines = ctx ? [ctx, ...base] : base;
   dialogue.index = 0;
   dialogue.shown = 0;
+  dialogue.choices = choicesFor(n);
+  hideChoices();
   n.talkCount++;
   n.target = null;
   dlgName.innerHTML = `${n.def.name} <span>· ${n.def.role}</span>`;
@@ -2570,11 +3078,13 @@ function advanceDialogue() {
   if (dialogue.shown < line.length) { dialogue.shown = line.length; return; } // skip typing
   dialogue.index++;
   dialogue.shown = 0;
-  if (dialogue.index >= dialogue.lines.length) {
-    dialogue.npc.wait = 1;
-    dialogue.npc = null;
-    dlgEl.style.display = 'none';
-  }
+  if (dialogue.index >= dialogue.lines.length) endDialogue();
+}
+function endDialogue() {
+  if (dialogue.npc) dialogue.npc.wait = 1;
+  dialogue.npc = null;
+  dlgEl.style.display = 'none';
+  hideChoices();
 }
 
 function updateDialogue(dt) {
@@ -2582,13 +3092,12 @@ function updateDialogue(dt) {
   const line = dialogue.lines[dialogue.index];
   dialogue.shown = Math.min(line.length, dialogue.shown + dt * CFG.textSpeed);
   dlgText.textContent = line.slice(0, Math.floor(dialogue.shown));
-  dlgHint.textContent = keyHint + (dialogue.shown < line.length ? 'skip'
-    : dialogue.index < dialogue.lines.length - 1 ? 'continue' : 'close');
+  const last = dialogue.index === dialogue.lines.length - 1 && dialogue.shown >= line.length;
+  if (last && dialogue.choices.length && !dialogue.choicesShown) showChoices();
+  dlgHint.textContent = dialogue.choicesShown ? (isTouch ? 'Tap a choice' : `[1-${dialogue.choices.length}] choose · [E] leave`)
+    : keyHint + (dialogue.shown < line.length ? 'skip' : dialogue.index < dialogue.lines.length - 1 ? 'continue' : 'close');
   // walked away? end the conversation
-  if (Math.hypot(player.pos.x - dialogue.npc.pos.x, player.pos.z - dialogue.npc.pos.z) > CFG.talkRange + 2) {
-    dialogue.npc = null;
-    dlgEl.style.display = 'none';
-  }
+  if (Math.hypot(player.pos.x - dialogue.npc.pos.x, player.pos.z - dialogue.npc.pos.z) > CFG.talkRange + 2) endDialogue();
 }
 
 function nearestNPC() {
@@ -2611,6 +3120,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { timeSinceJumpPressed = 0; e.preventDefault(); }
   if (e.code === 'KeyE' && !e.repeat) interact();
   if (e.code === 'KeyT' && !e.repeat) gameTime.fast = !gameTime.fast;
+  if (e.code === 'KeyL' && !e.repeat) toggleLedger();
+  if (e.code === 'Escape' && ledgerEl.classList.contains('open')) toggleLedger();
+  if (/^Digit[1-9]$/.test(e.code) && dialogue.choicesShown) choose(+e.code.slice(5) - 1);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -2674,6 +3186,7 @@ if (isTouch) {
   }, { passive: false });
 
   addEventListener('touchmove', (e) => {
+    if (e.target.closest?.('#ledger')) return; // let the ledger scroll
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (t.identifier === joy.id) moveJoy(t);
@@ -2792,7 +3305,8 @@ function updateCamera(dt) {
 // ============================================================
 const tmp = new THREE.Vector3();
 const clockEl = document.getElementById('clock');
-let lastClockText = '', lastWeatherText = '';
+let lastClockText = '', lastWeatherText = '', lastPurseText = '';
+const purseEl = document.getElementById('purse');
 const weatherEl = document.getElementById('weather');
 const MAX_LABELS = 6;
 function updateUI() {
@@ -2802,6 +3316,9 @@ function updateUI() {
   const S = SEASONS[c.season], W = WEATHER[climate.weather];
   const wText = `${S.icon} ${S.label} · ${W.icon} ${W.label} · ${Math.round(climate.temp)}°C${c.festival ? ' · 🎉 ' + c.festival.name : ''}`;
   if (wText !== lastWeatherText) { weatherEl.textContent = wText; lastWeatherText = wText; }
+  const P = PLAYER_ACC;
+  const pText = `👛 ${money(P.purse)}${P.hasAccount ? ' · 🏦 ' + money(P.bank) : ''}${P.debt ? ' · owe ' + money(P.debt) : ''}`;
+  if (pText !== lastPurseText) { purseEl.textContent = pText; lastPurseText = pText; }
 
   const labelled = new Set(npcs.filter(isVisible)
     .map(n => [n, player.pos.distanceTo(n.pos)]).sort((a, b) => a[1] - b[1]).slice(0, MAX_LABELS).map(([n]) => n));
@@ -2823,6 +3340,188 @@ function updateUI() {
   talkBtn.classList.toggle('active', !!(nearby || dialogue.npc));
 }
 
+
+// ============================================================
+//  TRADING WITH THE TRAVELER: shop and bank choices at the end of a talk
+// ============================================================
+const PLAYER_ITEMS = [];
+const choicesEl = document.getElementById('dlg-choices');
+
+// Lets hours pass at once (sleeping at the inn)
+function passHours(hours) {
+  for (let left = hours; left > 0; left -= 0.1) { advanceHours(Math.min(0.1, left)); updateEconomy(); }
+}
+
+function playerBuy(n, item, price, action) {
+  if (PLAYER_ACC.purse < price) return oneOf(["You're a few coppers short, friend.", 'Coin first, then goods. That is how it works.']);
+  PLAYER_ACC.purse -= price;
+  addLog(PLAYER_ACC, `Bought ${item} from ${n.def.name}`, -price);
+  if (n.account) { n.account.purse += price; addLog(n.account, `Sold ${item} ← traveler`, price); }
+  if (action === 'sleep') {
+    const hours = (24 - gameTime.hour + 7) % 24 || 24;
+    passHours(hours);
+    return 'Morning already! You slept like a stone. The third step did squeak, though.';
+  }
+  PLAYER_ITEMS.push(item);
+  return oneOf(['Pleasure doing business.', 'A fine choice.', 'Come back soon, traveler.']);
+}
+
+function bankAction(kind) {
+  const P = PLAYER_ACC;
+  let amount = 0;
+  switch (kind) {
+    case 'open':
+      if (P.purse < 12) return 'Opening an account costs one silver. Come back when you have it.';
+      P.purse -= 12; BANK.purse += 12; P.hasAccount = true;
+      addLog(P, 'Opened an account at the Counting House', -12);
+      return 'Done. Your name is in the book now. The book never forgets.';
+    case 'deposit1': case 'depositAll':
+      amount = kind === 'deposit1' ? 12 : P.purse;
+      P.purse -= amount; P.bank += amount; BANK.purse += amount;
+      addLog(P, 'Deposit', -amount);
+      return `${money(amount)} safely in the vault. One percent a month, paid on the last day.`;
+    case 'withdraw1': case 'withdrawAll':
+      amount = kind === 'withdraw1' ? 12 : P.bank;
+      P.bank -= amount; P.purse += amount; BANK.purse -= amount;
+      addLog(P, 'Withdrawal', amount);
+      return `${money(amount)}. Count it, please. I already did. Twice.`;
+    case 'loan':
+      P.debt += 240; P.purse += 240; BANK.purse -= 240;
+      addLog(P, 'Loan from the Counting House', 240);
+      return 'One crown. Three percent a month. I will be thinking of you fondly.';
+    case 'repay':
+      amount = Math.min(P.debt, P.purse);
+      P.debt -= amount; P.purse -= amount; BANK.purse += amount;
+      addLog(P, 'Repaid the loan', -amount);
+      return P.debt ? `Thank you. You still owe ${money(P.debt)}.` : 'Paid in full. A pleasure, truly.';
+  }
+}
+
+function choicesFor(n) {
+  const d = n.def, out = [], P = PLAYER_ACC;
+  if (n.placeKey === 'work' && SHOP[d.name]) {
+    for (const [item, price, action] of SHOP[d.name]) out.push({ label: `Buy ${item} (${money(price)})`, run: () => playerBuy(n, item, price, action) });
+  }
+  if (n.placeKey === 'work' && d.schedule === 'banker') {
+    const opt = (label, kind) => out.push({ label, run: () => bankAction(kind) });
+    if (!P.hasAccount) opt('Open an account (1s)', 'open');
+    else {
+      if (P.purse >= 12) opt('Deposit 1 silver', 'deposit1');
+      if (P.purse > 0) opt(`Deposit everything (${money(P.purse)})`, 'depositAll');
+      if (P.bank >= 12) opt('Withdraw 1 silver', 'withdraw1');
+      if (P.bank > 0) opt(`Withdraw everything (${money(P.bank)})`, 'withdrawAll');
+      if (P.debt === 0) opt('Borrow 1 crown (3% a month)', 'loan');
+      else if (P.purse > 0) opt(`Repay the loan (owe ${money(P.debt)})`, 'repay');
+    }
+  }
+  if (out.length) out.push({ label: 'Leave', run: null });
+  return out;
+}
+
+function showChoices() {
+  choicesEl.innerHTML = '';
+  dialogue.choices.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.textContent = `${isTouch ? '' : i + 1 + '. '}${c.label}`;
+    b.addEventListener('click', () => choose(i));
+    b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); choose(i); }, { passive: false });
+    choicesEl.appendChild(b);
+  });
+  choicesEl.style.display = 'block';
+  dialogue.choicesShown = true;
+}
+function hideChoices() { choicesEl.style.display = 'none'; dialogue.choicesShown = false; }
+function choose(i) {
+  const c = dialogue.choices[i];
+  if (!dialogue.npc || !dialogue.choicesShown || !c) return;
+  hideChoices();
+  if (!c.run) { endDialogue(); return; }
+  dialogue.lines = [c.run()];
+  dialogue.index = 0;
+  dialogue.shown = 0;
+  dialogue.choices = choicesFor(dialogue.npc);
+}
+
+// ============================================================
+//  LEDGER (L): everyone's money and belongings — a worldbuilding notebook
+// ============================================================
+const ledgerEl = document.getElementById('ledger');
+const ledgerSheet = document.getElementById('ledger-sheet');
+const ledgerSum = document.getElementById('ledger-sum');
+const ledgerList = document.getElementById('ledger-list');
+let ledgerSel = PLAYER_ACC, ledgerTimer = 0;
+
+function homeText(a) {
+  const h = a.home;
+  if (!h) return '';
+  const road = ROAD_NAMES[h.road];
+  switch (h.type) {
+    case 'owns':   return `Owns a house on the ${road} (${money(h.value)})`;
+    case 'rents':  return `Rents a house on the ${road} from ${h.landlord?.name ?? 'someone'} (${money(h.rent)} a month)`;
+    case 'shares': return `Lives in ${h.with.name}'s house on the ${road}`;
+    case 'family': return `Lives with the family on the ${road}`;
+    default:       return `Lives ${h.where}`;
+  }
+}
+function sheetHTML(a) {
+  const row = (k, v) => v ? `<div><b>${k}</b> ${v}</div>` : '';
+  const tier = a.kind === 'person' ? ` · ${TIERS[a.tier].label}` : '';
+  const animals = Object.entries(a.animals).map(([k, n]) => `${n} ${animalPlural(k, n)}`).join(', ');
+  const income = a.salary ? `${money(a.salary.amount)} a month from the ${a.salary.from.name}`
+               : a.pay ? `about ${money(a.pay)} a day${a.profession ? ` (${PROFESSIONS[a.profession].label}, more or less by season)` : ''}` : '';
+  const errand = a.errand ? `needs the Counting House today (${a.errand})` : '';
+  let html = `<h3>${a.name} <small>${a.role}${tier}</small></h3>
+    <div class="coins"><span>👛 Purse <b>${money(a.purse)}</b></span>`;
+  if (a.kind !== 'youth' && (a.kind !== 'player' || a.hasAccount)) html += `<span>🏦 Bank <b>${money(a.bank)}</b></span>`;
+  if (a.debt) html += `<span class="neg">Debt <b>${money(a.debt)}</b></span>`;
+  if (a.kind !== 'institution') html += `<span>Worth <b>${money(netWorth(a))}</b></span>`;
+  html += '</div>';
+  html += row('Home', homeText(a));
+  html += row('Land', a.land ? `${a.land} acres (${money(a.land * PRICES.acre)})${a.landRentedOut ? `, ${a.landRentedOut} rented to ${a.fieldTenant.name}` : ''}` : '');
+  html += row('Animals', animals);
+  html += row('Owns', a.items.map(([n, v]) => v ? `${n} (${money(v)})` : n).join(', '));
+  if (a === PLAYER_ACC) html += row('Bag', PLAYER_ITEMS.join(', ') || 'empty');
+  html += row('Income', income) + row('Today', errand);
+  if (a.log.length) {
+    html += '<table class="log">' + a.log.map(l =>
+      `<tr><td>${l.when}</td><td>${l.text}</td><td class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amount < 0 ? '' : '+'}${money(l.amount)}</td></tr>`).join('') + '</table>';
+  }
+  return html;
+}
+function renderLedger() {
+  ledgerSheet.innerHTML = sheetHTML(ledgerSel);
+  const people = ACCOUNTS.filter(a => a.kind !== 'institution');
+  const sum = (f) => money(people.reduce((s, a) => s + f(a), 0));
+  ledgerSum.innerHTML = `In purses <b>${sum(a => a.purse)}</b> · Saved <b>${sum(a => a.bank)}</b> · Owed <b>${sum(a => a.debt)}</b><br>
+    Vault <b>${money(BANK.purse)}</b> · Treasury <b>${money(TREASURY.purse)}</b> · Chapel <b>${money(CHAPEL.purse)}</b>`;
+  const sorted = [...ACCOUNTS].sort((a, b) => (b.kind === 'player') - (a.kind === 'player') || netWorth(b) - netWorth(a));
+  ledgerList.innerHTML = '<table><tr><th>Name</th><th>Purse</th><th>Bank</th><th>Debt</th><th>Worth</th></tr>' + sorted.map(a =>
+    `<tr data-i="${ACCOUNTS.indexOf(a)}" class="${a === ledgerSel ? 'sel' : ''}"><td>${a.name}<small>${a.role}</small></td><td>${money(a.purse)}</td>
+     <td>${a.kind === 'youth' || (a.kind === 'player' && !a.hasAccount) ? '' : money(a.bank)}</td><td class="neg">${a.debt ? money(a.debt) : ''}</td>
+     <td>${a.kind === 'institution' ? '' : money(netWorth(a))}</td></tr>`).join('') + '</table>';
+}
+ledgerList.addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-i]');
+  if (tr) { ledgerSel = ACCOUNTS[+tr.dataset.i]; renderLedger(); ledgerSheet.scrollTop = 0; }
+});
+function toggleLedger() {
+  const open = !ledgerEl.classList.contains('open');
+  ledgerEl.classList.toggle('open', open);
+  if (!open) return;
+  const n = dialogue.npc ?? nearby;
+  ledgerSel = n?.account ?? PLAYER_ACC;
+  if (document.pointerLockElement) document.exitPointerLock();
+  renderLedger();
+}
+function updateLedger(dt) {
+  if (!ledgerEl.classList.contains('open') || (ledgerTimer -= dt) > 0) return;
+  ledgerTimer = 1;
+  renderLedger();
+}
+document.getElementById('ledger-close').addEventListener('click', toggleLedger);
+document.getElementById('btn-ledger').addEventListener('touchstart', (e) => { e.preventDefault(); toggleLedger(); }, { passive: false });
+for (const n of npcs) if (n.def.account) { n.account = n.def.account; n.account.npc = n; n.errand = n.account.errand; }
+
 // ============================================================
 //  MAIN LOOP
 // ============================================================
@@ -2831,6 +3530,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30); // avoid "teleporting" if the tab stalls
   const time = clock.elapsedTime;
   advanceTime(dt);
+  updateEconomy();
   updatePlayer(dt, time);
   for (const n of npcs) updateNPC(n, dt, time);
   separateNPCs();
@@ -2840,6 +3540,7 @@ renderer.setAnimationLoop(() => {
   updateCamera(dt);
   updateSky();
   updateWeather(dt, time);
+  updateLedger(dt);
   renderer.render(scene, camera);
   updateUI();
 });
