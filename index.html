@@ -62,7 +62,10 @@
   #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
 </script>
 </head>
 <body>
@@ -89,6 +92,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ============================================================
 //  SETTINGS (tweak freely)
@@ -262,6 +266,177 @@ const NPCS = [
 ];
 
 // ============================================================
+//  VILLAGERS — every road house gets a generated family.
+//  Age and sex shape looks, jobs and interests; interests and jobs
+//  shape the house: flower beds, fruit trees, animal pens, beehives,
+//  workshops... and what each villager talks about.
+//  Everything below is plain data: tweak names, weights and lines freely.
+// ============================================================
+const FIRST_NAMES = {
+  m: ['Alden', 'Bertram', 'Cedric', 'Dunstan', 'Edric', 'Falk', 'Godwin', 'Hal', 'Ivo', 'Jory', 'Leofric', 'Merek',
+      'Noll', 'Osbert', 'Piers', 'Quentin', 'Rowan', 'Stellan', 'Tobin', 'Ulric', 'Wat', 'Aldo', 'Benno', 'Emmet',
+      'Garrick', 'Hob', 'Lorne', 'Mattias', 'Odo', 'Reyn'],
+  f: ['Ada', 'Brida', 'Cressa', 'Dora', 'Edda', 'Fenna', 'Gilla', 'Hester', 'Ida', 'Jessa', 'Kat', 'Linnet', 'Maud',
+      'Nessa', 'Odile', 'Perrin', 'Rosa', 'Sabine', 'Tilda', 'Una', 'Wenna', 'Yara', 'Agnes', 'Bryony',
+      'Clemence', 'Elsbeth', 'Greta', 'Iselda', 'Margery', 'Sibyl'],
+};
+const SURNAMES = ['Thatcher', 'Ashdown', 'Brookfield', 'Fennick', 'Holloway', 'Marsh', 'Underhill', 'Wickham',
+  'Copperbrook', 'Dunmore', 'Elderby', 'Greaves', 'Hawthorne', 'Larkin', 'Mossley', 'Pennywhistle', 'Redfern',
+  'Stonebridge', 'Tallow', 'Whitlock', 'Ambrose', 'Burrows', 'Crane', 'Dimble', 'Fairweather', 'Oakes'];
+
+const AGE_GROUPS = {
+  child: { scale: [0.62, 0.7],  speed: 2.6 },
+  teen:  { scale: [0.85, 0.92], speed: 1.8 },
+  adult: { scale: [0.96, 1.05], speed: 1.4 },
+  elder: { scale: [0.88, 0.95], speed: 0.9 },
+};
+const ageGroup = (age) => age < 13 ? 'child' : age < 18 ? 'teen' : age < 55 ? 'adult' : 'elder';
+
+// Favorite colors (used for clothes, shutters, laundry). No blue: Millbrook superstition.
+const FAV_COLORS = [0xb33a3a, 0x4a7a3a, 0xd8b03a, 0x7a4a8a, 0xd8803a, 0x7a5a3a, 0xe8e2d0, 0xd87a9a];
+const SKIN_TONES = [0xf1c27d, 0xe0ac69, 0xc68642, 0xe8c39e, 0xd9a066, 0x8d5524];
+const HAIR_COLORS = [0x2a1a10, 0x5a3a1a, 0x8a5a2b, 0xd9b36a, 0x9a3a1a, 0x1a1a1a];
+const GRAY_HAIR = [0xdedede, 0xbdbdbd, 0xeeeeee];
+
+// Jobs for adults. weight: how likely for each sex. prop: what appears beside the house.
+const PROFESSIONS = {
+  farmer:     { label: 'Farmer',      weight: { m: 3, f: 3 }, prop: 'cart', hat: 'wide', hatColor: 0xd9c27a,
+    lines: ["Up before the sun, to bed after it. That's farming.",
+            'Rain last week, sun this week. If the weather holds, we eat well this winter.'] },
+  carpenter:  { label: 'Carpenter',   weight: { m: 3, f: 1 }, prop: 'lumber', sign: true, apron: true,
+    lines: ['I built half the doors on this road. The other half squeak. Not mine.',
+            'Measure twice, cut once. Then measure again, just to be sure.'] },
+  woodcutter: { label: 'Woodcutter',  weight: { m: 3, f: 1 }, prop: 'logs', hat: 'hood', hatColor: 0x4a5a2a,
+    lines: ['The forest gives, I take a little. Never more than it can spare.',
+            "Some trees past the east road... I don't cut those. They don't like it."] },
+  weaver:     { label: 'Weaver',      weight: { m: 1, f: 3 }, prop: 'clothline', sign: true,
+    lines: ['Every thread tells a story. Most of them are about sheep.',
+            "I can weave any color you want. Except blue. Don't ask."] },
+  potter:     { label: 'Potter',      weight: { m: 2, f: 2 }, prop: 'pots', sign: true, apron: true,
+    lines: ['Clay remembers every touch. That is why my early pots are so ugly.',
+            "The kiln's been running hot lately. Hotter than the fire should allow."] },
+  hunter:     { label: 'Hunter',      weight: { m: 2, f: 1 }, prop: 'hides', hat: 'hood', hatColor: 0x3a4a2a,
+    lines: ["Deer are scarce this season. Something's spooked them out of the deep woods.",
+            "Lately I've been finding tracks I can't name."] },
+  fisher:     { label: 'Fisher',      weight: { m: 2, f: 1 }, prop: 'nets', hat: 'cap', hatColor: 0x5a6a5a,
+    lines: ["The river's been generous. Strange, for this time of year.",
+            'Caught a fish with silver scales last week. It looked at me. I let it go.'] },
+  beekeeper:  { label: 'Beekeeper',   weight: { m: 1, f: 2 }, prop: 'hives', interest: 'bees', hat: 'wide', hatColor: 0xe8e2d0,
+    lines: ['Honey, wax, and a sting or two. Fair trade.',
+            'My bees dance toward the north hill every morning. They never used to.'] },
+  shepherd:   { label: 'Shepherd',    weight: { m: 2, f: 2 }, prop: null, interest: 'animals', animal: 'sheep', hat: 'wide', hatColor: 0x8a6a3a,
+    lines: ['Sheep are simple. Feed them, count them, count them again.',
+            'One of my ewes keeps wandering to the standing stones. Every night.'] },
+  healer:     { label: 'Healer',      weight: { m: 1, f: 3 }, prop: 'herbrack', sign: true, interest: 'herbs', hat: 'hood', hatColor: 0x6a7a5a,
+    lines: ['Rest, warm broth and willow bark. Fixes most things.',
+            "Wren and I disagree on remedies. Hers work faster. That worries me."] },
+  cobbler:    { label: 'Cobbler',     weight: { m: 2, f: 1 }, prop: 'boots', sign: true, apron: true,
+    lines: ['Good boots are the difference between a journey and a disaster.',
+            "You walk funny. Your left boot, I'd wager. Come by and I'll fix it."] },
+  chandler:   { label: 'Candlemaker', weight: { m: 1, f: 2 }, prop: 'candles', sign: true, apron: true,
+    lines: ['Candles for the chapel, the inn, and every window on this road.',
+            'Some nights the candles burn green for no reason. I just make more.'] },
+};
+
+// Hobbies. Numbers = weight per age group; m / f = multiplier per sex (default 1).
+const INTERESTS = {
+  flowers:    { child: 1, teen: 2,   adult: 2, elder: 3,   f: 1.4, m: 0.8 },
+  trees:      { child: 0, teen: 1,   adult: 2, elder: 2,   m: 1.2 },
+  topiary:    { child: 0, teen: 0,   adult: 1, elder: 1.5 },
+  vegetables: { child: 0, teen: 1,   adult: 2, elder: 2 },
+  herbs:      { child: 0, teen: 1,   adult: 1, elder: 2,   f: 1.3 },
+  animals:    { child: 4, teen: 3,   adult: 2, elder: 1 },
+  bees:       { child: 0, teen: 0.5, adult: 1, elder: 2 },
+  games:      { child: 4, teen: 1,   adult: 0, elder: 0 },
+  stories:    { child: 0, teen: 0,   adult: 0, elder: 3 },
+};
+
+// shape: how the flower is drawn (see plantFlower)
+const FLOWERS = {
+  roses:      { label: 'roses',      shape: 'bush',   colors: [0xc0392b, 0xe86a8a, 0xf6f6f6],
+    fact: 'Roses need patience. And a few thorns in your thumbs.' },
+  sunflowers: { label: 'sunflowers', shape: 'tall',   colors: [0xf2c12e],
+    fact: "They follow the sun all day. I like to think they're curious." },
+  lavender:   { label: 'lavender',   shape: 'spike',  colors: [0x9a7ad8, 0x7a5ab8],
+    fact: 'Keeps the moths away and smells like summer.' },
+  tulips:     { label: 'tulips',     shape: 'cup',    colors: [0xe84a5f, 0xffd166, 0xff8c42, 0xf6f6f6, 0xb565d8],
+    fact: 'I grow every color there is. Well. Every color but blue.' },
+  daisies:    { label: 'daisies',    shape: 'disc',   colors: [0xf6f6f6],
+    fact: 'Daisies are humble. They grow anywhere, like good people.' },
+  lilies:     { label: 'lilies',     shape: 'bigcup', colors: [0xf6f6f6, 0xff9a52],
+    fact: 'Lilies for remembrance. My mother grew them, and hers before her.' },
+};
+
+const TREES = {
+  apple:  { label: 'apple',  leaf: 0x4a8a3f, fruit: 0xc0392b, fact: "Best cider on the road comes from that tree. Don't tell the inn." },
+  pear:   { label: 'pear',   leaf: 0x56923f, fruit: 0xc8d84a, fact: "Planted it the day I moved in. It's been dropping pears on my head ever since." },
+  cherry: { label: 'cherry', leaf: 0xf2a7c3, fruit: null,     fact: "It blooms pink all year round. It's not supposed to do that." },
+  plum:   { label: 'plum',   leaf: 0x3f7a3a, fruit: 0x6a3a8a, fact: 'The plums are sweetest after the first frost. Patience is the secret.' },
+};
+
+const VEGETABLES = {
+  cabbages: { label: 'cabbages', fact: 'Cabbage soup, cabbage pie, cabbage stew. You get the idea.' },
+  pumpkins: { label: 'pumpkins', fact: 'One grew so big last year it took three of us to move it.' },
+  carrots:  { label: 'carrots',  fact: 'Pull one up and see. Some of them come out in very funny shapes.' },
+  leeks:    { label: 'leeks',    fact: 'Leeks keep the evil spirits away. Or was that garlic? Either way.' },
+};
+
+const ANIMALS = {
+  chicken: { plural: 'chickens', single: 'hen',    colors: [0xf2f2f2, 0x8a5a2b, 0xd8b07a], speed: 0.7, hop: true, count: [4, 6],
+    fact: 'She lays the best eggs on the road and she knows it.' },
+  goose:   { plural: 'geese',    single: 'goose',  colors: [0xf2f2f2, 0x9a9a9a], speed: 0.6, count: [2, 3],
+    fact: 'Geese make better guards than dogs. Ask anyone who has tried to steal from us.' },
+  rabbit:  { plural: 'rabbits',  single: 'rabbit', colors: [0x9a8a7a, 0xe8e2d8, 0x5a4a3a], speed: 1.1, hop: true, count: [3, 5],
+    fact: "Rabbits multiply. That's not a joke, it's a warning." },
+  pig:     { plural: 'pigs',     single: 'pig',    colors: [0xe8a8a0, 0xc88878], speed: 0.5, count: [2, 3],
+    fact: 'Smartest animal in the village. Smarter than some people, too.' },
+  sheep:   { plural: 'sheep',    single: 'sheep',  colors: [0xeeeae0, 0xd8d0c0], speed: 0.5, count: [3, 4],
+    fact: 'Wool for the weaver, and the best listener I know.' },
+  goat:    { plural: 'goats',    single: 'goat',   colors: [0x9a7a5a, 0xd8d0c0, 0x5a4a3a], speed: 0.8, count: [2, 3],
+    fact: 'Eats everything. Fences, hats, once a whole letter from my cousin.' },
+};
+const PET_NAMES = ['Bessie', 'Old Grumble', 'Duchess', 'Turnip', 'Pudding', 'Biscuit', 'Sir Feathers', 'Mabel',
+  'Clover', 'Pickles', 'Nutmeg', 'Lord Wobble', 'Butter', 'Thistle'];
+
+const TEMPERAMENTS = {
+  child: ['playful', 'curious', 'shy'],
+  teen:  ['cheerful', 'shy', 'dreamy', 'grumpy'],
+  adult: ['cheerful', 'grumpy', 'shy', 'gossip', 'proud', 'dreamy'],
+  elder: ['wise', 'grumpy', 'nostalgic', 'cheerful', 'gossip'],
+};
+const GREETINGS = {
+  cheerful:  ['Good day to you, stranger!', "Well hello there! Lovely weather, isn't it?"],
+  grumpy:    ['Hmph. What do you want?', "If you're selling something, I'm not buying."],
+  shy:       ["Oh! H-hello. I didn't see you there.", '...Hello.'],
+  gossip:    ["Psst! You're new here. Have you heard the news?", 'Oh, a new face! Wait until I tell everyone.'],
+  proud:     ["This is the {surname} house, traveler. Finest on this road.", 'Admiring the house? Everyone does.'],
+  dreamy:    ['Do you ever look at the clouds and think they are looking back?', 'Oh. Hello. I was miles away.'],
+  playful:   ["Hi! Bet you can't catch me!", 'Are you a knight? You look like a knight. Sort of.'],
+  curious:   ['Where are you from? Is it far? Are there dragons?', 'What is in your bag? Can I see?'],
+  wise:      ['Ah. Another traveler on the old road. Rest, if your legs are tired.', 'The road brings all sorts. Welcome.'],
+  nostalgic: ['In my day, this road was nothing but mud and geese.', 'You remind me of someone. Long ago.'],
+};
+const FAREWELLS = {
+  cheerful: ['Come by anytime!'], grumpy: ['Still here? Hmph.'], shy: ['...Bye.'],
+  gossip: ['Tell me if you hear anything juicy!'], proud: ['Do admire the house on your way out.'],
+  dreamy: ['The clouds are moving east today. Interesting.'], playful: ["Tag! You're it! ...Again!"],
+  curious: ['Did you see a dragon yet? Tell me if you do!'], wise: ['Walk carefully, young one.'],
+  nostalgic: ['Things were simpler once. Or maybe I was.'],
+};
+const RUMORS = [
+  'They say Wren talks to her plants. And that they answer.',
+  "Old Tom's orchard bloomed twice. Twice! Mark my words, something's stirring.",
+  'Someone saw lights in the woods past the east road. Green ones.',
+  "Osric won't sell blue cloth. Ask him why. He won't tell you either.",
+];
+const STORIES = [
+  'Before the chapel was built, people left bread on the standing stones. Nobody remembers why. I think the stones do.',
+  'My grandmother said Millbrook was founded by a woman who walked out of the river. Dry as a bone.',
+  'There used to be a tower on the north hill. One night it was gone. Not fallen. Gone.',
+];
+const DREAM_JOBS = ['a knight', 'a wizard', 'a dragon tamer', 'the best baker in the world', 'a bard, like Finn'];
+
+// ============================================================
 //  SCENE, RENDERER, LIGHTS
 // ============================================================
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -384,25 +559,40 @@ const LOT_OFFSET = 14;                // distance from road center to house cent
 const LOT_DISTANCES = [36, 58, 80];   // where houses sit along each road
 const GATE_Z = 96;                    // village gate on the south road
 const tmpV = new THREE.Vector3();
+const between = (a, b) => a + rand() * (b - a);
+const randInt = (a, b) => Math.floor(between(a, b + 1));
+function weightedPick(entries) { // [[item, weight], ...]
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  let r = rand() * total;
+  for (const [item, w] of entries) if ((r -= w) <= 0 && w > 0) return item;
+  return entries.filter(([, w]) => w > 0).pop()[0];
+}
 
 // ============================================================
-//  SMALL DECORATIONS (flowers, bushes, crops)
+//  SMALL DECORATIONS (flowers, bushes, crops, fruit)
 //  Drawn with instancing: thousands of copies cost about one mesh each
 // ============================================================
 const INSTANCE_GEOS = {
-  flower: new THREE.IcosahedronGeometry(0.11, 0),
-  leaf:   new THREE.IcosahedronGeometry(0.17, 0),
-  bush:   new THREE.IcosahedronGeometry(1, 0),
-  crop:   new THREE.ConeGeometry(0.18, 0.45, 5),
+  flower:  new THREE.IcosahedronGeometry(0.11, 0),
+  leaf:    new THREE.IcosahedronGeometry(0.17, 0),
+  bush:    new THREE.IcosahedronGeometry(1, 0),
+  crop:    new THREE.ConeGeometry(0.18, 0.45, 5),
+  stem:    new THREE.CylinderGeometry(0.025, 0.025, 1, 4).translate(0, 0.5, 0),
+  cup:     new THREE.ConeGeometry(0.09, 0.18, 6).rotateX(Math.PI),
+  disc:    new THREE.CylinderGeometry(0.11, 0.11, 0.03, 8),
+  sunHead: new THREE.CylinderGeometry(0.24, 0.24, 0.06, 10).rotateX(Math.PI / 2 - 0.35),
+  spike:   new THREE.ConeGeometry(0.045, 0.32, 5),
+  fruit:   new THREE.IcosahedronGeometry(0.09, 0),
 };
 const instanceData = new Map();
 const dummy = new THREE.Object3D();
-function scatter(kind, color, x, y, z, s = 1) {
+// s: uniform scale or [x, y, z]
+function scatter(kind, color, x, y, z, s = 1, rotY = rand() * Math.PI * 2) {
   const key = kind + ':' + color;
   if (!instanceData.has(key)) instanceData.set(key, { kind, color, matrices: [] });
   dummy.position.set(x, y, z);
-  dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-  dummy.scale.setScalar(s);
+  dummy.rotation.set(0, rotY, 0);
+  if (Array.isArray(s)) dummy.scale.set(...s); else dummy.scale.setScalar(s);
   dummy.updateMatrix();
   instanceData.get(key).matrices.push(dummy.matrix.clone());
 }
@@ -416,19 +606,60 @@ function buildInstances() {
   }
 }
 
-const FLOWER_COLORS = [0xe84a5f, 0xffd166, 0xf6f6f6, 0xb565d8, 0xff8c42, 0x5fa8ff, 0xff7eb6];
 const GREENS = [0x3f7a3a, 0x4a8a3f, 0x356b30];
+const STEM_GREEN = 0x4a7a2a;
 
-// A flower bed (or a stone planter, with height/color). Returns its base mesh.
-function flowerBed(parent, x, z, w, d, { height = 0.25, color = 0x5a3d26, colors } = {}) {
-  const base = add(parent, box(w, height, d), color, x, height / 2, z);
-  const cs = colors ?? [pick(FLOWER_COLORS), pick(FLOWER_COLORS)];
+// One flower of a species at a world position (y = soil surface)
+function plantFlower(species, color, x, y, z) {
+  const shape = species === 'herbs' ? 'herbs' : FLOWERS[species].shape;
+  switch (shape) {
+    case 'bush':
+      scatter('leaf', pick(GREENS), x, y + 0.1, z, 0.8 + rand() * 0.5);
+      scatter('flower', color, x, y + 0.27 + rand() * 0.08, z, 0.8 + rand() * 0.5);
+      break;
+    case 'tall': {
+      const h = 1.2 + rand() * 0.5;
+      scatter('stem', STEM_GREEN, x, y, z, [1, h, 1]);
+      scatter('leaf', pick(GREENS), x, y + h * 0.4, z, 0.7);
+      scatter('sunHead', color, x, y + h, z, 1, (rand() - 0.5) * 0.6); // all face roughly the same way
+      break;
+    }
+    case 'spike':
+      scatter('leaf', pick(GREENS), x, y + 0.06, z, 0.6);
+      for (let i = 0; i < 3; i++) scatter('spike', color, x + (rand() - 0.5) * 0.14, y + 0.32, z + (rand() - 0.5) * 0.14, 0.8 + rand() * 0.4);
+      break;
+    case 'cup':
+      scatter('stem', STEM_GREEN, x, y, z, [1, 0.4, 1]);
+      scatter('cup', color, x, y + 0.46, z);
+      break;
+    case 'disc':
+      scatter('leaf', pick(GREENS), x, y + 0.06, z, 0.6);
+      scatter('disc', color, x, y + 0.22, z);
+      scatter('fruit', 0xf2c12e, x, y + 0.24, z, 0.5);
+      break;
+    case 'bigcup':
+      scatter('leaf', pick(GREENS), x, y + 0.08, z, 0.7);
+      scatter('stem', STEM_GREEN, x, y, z, [1, 0.6, 1]);
+      scatter('cup', color, x, y + 0.7, z, 1.5);
+      break;
+    case 'herbs':
+      scatter('leaf', pick([0x5a8a3a, 0x7a9a5a, 0x4a7a4a]), x, y + 0.1, z, 0.7 + rand() * 0.4);
+      if (rand() < 0.4) scatter('spike', pick([0xb8a8d8, 0xf0f0f0, 0x8a7ab8]), x, y + 0.28, z, 0.6);
+      break;
+  }
+}
+
+// A flower bed (or a stone planter / window box, with height, y and color). Returns its base mesh.
+function flowerBed(parent, x, z, w, d, { height = 0.25, y = 0, color = 0x5a3d26, species = 'roses', colors } = {}) {
+  const base = add(parent, box(w, height, d), color, x, y + height / 2, z);
+  const palette = colors ?? (species === 'herbs' ? [0] : FLOWERS[species].colors);
+  const step = species !== 'herbs' && FLOWERS[species].shape === 'tall' ? 0.55 : 0.36;
   parent.updateMatrixWorld(true);
-  for (let fx = -w / 2 + 0.22; fx <= w / 2 - 0.15; fx += 0.36) {
-    for (let fz = -d / 2 + 0.22; fz <= d / 2 - 0.15; fz += 0.36) {
-      const p = parent.localToWorld(tmpV.set(x + fx + (rand() - 0.5) * 0.12, height, z + fz + (rand() - 0.5) * 0.12));
-      scatter('leaf', pick(GREENS), p.x, p.y + 0.1, p.z, 0.8 + rand() * 0.5);
-      if (rand() < 0.8) scatter('flower', pick(cs), p.x, p.y + 0.26 + rand() * 0.08, p.z, 0.8 + rand() * 0.5);
+  for (let fx = -w / 2 + 0.2; fx <= w / 2 - 0.15; fx += step) {
+    for (let fz = -d / 2 + 0.15; fz <= d / 2 - 0.1; fz += step) {
+      if (rand() < 0.12) continue;
+      const p = parent.localToWorld(tmpV.set(x + fx + (rand() - 0.5) * 0.12, y + height, z + fz + (rand() - 0.5) * 0.12));
+      plantFlower(species, pick(palette), p.x, p.y, p.z);
     }
   }
   return base;
@@ -450,9 +681,14 @@ function boundary(parent, x1, z1, x2, z2, hedge, fenceColor = 0xd8cfb8) {
     add(parent, box(0.14, 1.0, 0.14), fenceColor, x1 + (x2 - x1) * t, 0.5, z1 + (z2 - z1) * t);
   }
   for (const y of [0.35, 0.75]) add(parent, alongX ? box(len, 0.1, 0.07) : box(0.07, 0.1, len), fenceColor, cx, y, cz);
-  const hit = new THREE.Mesh(alongX ? box(len, 1.0, 0.25) : box(0.25, 1.0, len));
-  hit.position.set(cx, 0.5, cz);
-  hit.visible = false; // invisible collision box
+  hitBox(parent, cx, 0.5, cz, alongX ? len : 0.25, 1.0, alongX ? 0.25 : len);
+}
+
+// Invisible collision box in a parent's local space
+function hitBox(parent, x, y, z, w, h, d) {
+  const hit = new THREE.Mesh(box(w, h, d));
+  hit.position.set(x, y, z);
+  hit.visible = false;
   parent.add(hit);
   addCollider(hit);
 }
@@ -492,7 +728,7 @@ const BEAM = 0x5a3d26, GLASS = 0x2f3e52, DOOR = 0x6b4226, STONE = 0x8a8580, WOOD
 
 // Timber-frame house. `facing` = direction the front door looks at ([x, z]).
 // Local space: front door at +Z, so gardens etc. can be added to the returned group.
-function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimney = true }) {
+function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimney = true, shutter = pick(SHUTTER_COLORS) }) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.rotation.y = Math.atan2(facing[0], facing[1]);
@@ -508,7 +744,6 @@ function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimne
   // door (with frame) + windows (with shutters and sills)
   add(g, box(1.6, 2.6, 0.1), BEAM, 0, 1.3, d / 2 + 0.03);
   add(g, box(1.3, 2.4, 0.12), DOOR, 0, 1.2, d / 2 + 0.05);
-  const shutter = pick(SHUTTER_COLORS);
   const frontWindow = (wx, wy) => {
     add(g, box(1, 1, 0.06), GLASS, wx, wy, d / 2 + 0.03);
     add(g, box(0.4, 1, 0.06), shutter, wx - 0.72, wy, d / 2 + 0.05);
@@ -533,60 +768,520 @@ function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimne
   return g;
 }
 
-// Front yard, flower beds, hedge or fence, side tree and vegetable patch behind the house
-function addGarden(g, w, d, yard) {
-  const L = w + 5, front = d / 2 + yard - 0.4;
-  const hedge = rand() < 0.5;
+// ============================================================
+//  HOUSEHOLDS — generate a family for a house
+// ============================================================
+const surnamePool = [...SURNAMES].sort(() => rand() - 0.5);
+const usedFirstNames = new Set(NPCS.map(n => n.name));
 
-  add(g, box(1.4, 0.04, yard), 0xc9bca0, 0, 0.03, d / 2 + yard / 2); // stone path to the road
-  const bw = w / 2 - 1.3;
-  for (const sx of [-1, 1]) flowerBed(g, sx * (1.1 + bw / 2), d / 2 + 0.6, bw, 0.9);
+function makePerson(age, sex, h) {
+  const group = ageGroup(age);
+  let first = pick(FIRST_NAMES[sex]);
+  for (let i = 0; i < 8 && usedFirstNames.has(first); i++) first = pick(FIRST_NAMES[sex]);
+  usedFirstNames.add(first);
 
-  boundary(g, -L / 2, front, -1.1, front, hedge); // front, with a gap for the path
-  boundary(g, 1.1, front, L / 2, front, hedge);
-  for (const sx of [-1, 1]) boundary(g, sx * L / 2, 0, sx * L / 2, front, hedge);
+  const p = { first, surname: h.surname, age, sex, group, interests: [],
+              temperament: pick(TEMPERAMENTS[group]), favColor: pick(FAV_COLORS) };
 
-  g.updateMatrixWorld(true);
-  for (const sx of [-1, 1]) {
-    const s = 0.6 + rand() * 0.4, p = g.localToWorld(tmpV.set(sx * (L / 2 - 1.1), 0, front - 1.1));
-    scatter('bush', pick(GREENS), p.x, s * 0.6, p.z, s);
+  if (group === 'adult' || group === 'elder') {
+    p.profession = weightedPick(Object.entries(PROFESSIONS).map(([k, v]) => [k, v.weight[sex]]));
+    p.retired = group === 'elder' && rand() < 0.6;
+  }
+  const prof = p.profession && !p.retired ? PROFESSIONS[p.profession] : null;
+
+  // 1–2 interests; some jobs bring one along (beekeeper -> bees...)
+  if (prof?.interest) p.interests.push(prof.interest);
+  const wanted = rand() < 0.5 ? 1 : 2;
+  while (p.interests.length < wanted) {
+    p.interests.push(weightedPick(Object.entries(INTERESTS).map(([k, v]) =>
+      [k, p.interests.includes(k) ? 0 : (v[group] ?? 0) * (v[sex] ?? 1)])));
   }
 
-  // side yard: a small round tree or a big flower bed
-  const sx = (rand() < 0.5 ? -1 : 1) * (w / 2 + 1.3);
-  if (rand() < 0.6) {
-    addCollider(add(g, box(0.3, 1.8, 0.3), 0x6b4a2b, sx, 0.9, d / 2 + 2.2));
-    add(g, new THREE.IcosahedronGeometry(1.2, 0), pick(GREENS), sx, 2.4, d / 2 + 2.2);
-  } else flowerBed(g, sx, d / 2 + 2.4, 1.6, 2.4);
+  // favorites
+  p.flower = pick(Object.keys(FLOWERS));
+  p.tree = pick(Object.keys(TREES));
+  p.veg = pick(Object.keys(VEGETABLES));
+  p.animal = prof?.animal ?? pick(Object.keys(ANIMALS));
+  p.petName = pick(PET_NAMES);
+  return p;
+}
 
-  // vegetable patch behind the house
-  if (rand() < 0.7) {
-    for (let i = 0; i < 3; i++) {
-      const rz = -d / 2 - 1.2 - i * 0.9;
-      add(g, box(w * 0.6, 0.18, 0.5), 0x5a3d26, 0, 0.09, rz);
-      const crop = pick([0x5a9a3a, 0x7ab04a, 0x8a9a2a]);
-      for (let cx = -w * 0.3 + 0.3; cx <= w * 0.3 - 0.3; cx += 0.5) {
-        const p = g.localToWorld(tmpV.set(cx, 0, rz));
-        scatter('crop', crop, p.x, 0.4, p.z, 0.7 + rand() * 0.4);
-      }
+function makeHousehold() {
+  const h = { surname: surnamePool.pop() ?? pick(SURNAMES), members: [],
+              skin: pick(SKIN_TONES), hair: pick(HAIR_COLORS) };
+  const sexOf = () => rand() < 0.5 ? 'm' : 'f';
+  const person = (minAge, maxAge, sex, rel) => {
+    const p = makePerson(randInt(minAge, maxAge), sex, h);
+    p.rel = rel;
+    h.members.push(p);
+  };
+  switch (weightedPick([['family', 30], ['couple', 20], ['single', 15], ['elders', 15], ['generations', 20]])) {
+    case 'family':
+      person(24, 48, 'm', 'adult'); person(22, 46, 'f', 'adult');
+      for (let i = randInt(1, 3); i > 0; i--) person(6, 17, sexOf(), 'kid');
+      break;
+    case 'couple':  person(20, 54, 'm', 'adult'); person(20, 54, 'f', 'adult'); break;
+    case 'single':  person(19, 54, sexOf(), 'adult'); break;
+    case 'elders':  person(58, 84, sexOf(), 'elder'); if (rand() < 0.6) person(58, 84, h.members[0].sex === 'm' ? 'f' : 'm', 'elder'); break;
+    case 'generations':
+      person(26, 50, 'm', 'adult'); person(24, 48, 'f', 'adult');
+      person(6, 16, sexOf(), 'kid'); person(62, 84, sexOf(), 'elder');
+      break;
+  }
+  return h;
+}
+
+// How person a refers to person b of the same household
+function relationWord(a, b) {
+  const g = (m, f) => b.sex === 'm' ? m : f;
+  if (a.rel === b.rel) return a.rel === 'kid' ? g('brother', 'sister') : g('husband', 'wife');
+  if (a.rel === 'adult') return b.rel === 'kid' ? g('son', 'daughter') : g('father', 'mother');
+  if (a.rel === 'kid') return b.rel === 'adult' ? g('father', 'mother') : g('grandpa', 'grandma');
+  return b.rel === 'adult' ? g('son', 'daughter') : g('grandson', 'granddaughter');
+}
+
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const INTEREST_LINES = {
+  flowers:    (p) => `Those are my ${FLOWERS[p.flower].label}. ${FLOWERS[p.flower].fact}`,
+  trees:      (p) => `See the ${TREES[p.tree].label} tree? ${TREES[p.tree].fact}`,
+  topiary:    () => "Took me three summers to shape those bushes. Please don't lean on them.",
+  vegetables: (p) => `${cap(VEGETABLES[p.veg].label)} are my pride. ${VEGETABLES[p.veg].fact}`,
+  herbs:      () => 'Sage, thyme, rue and mint. A garden that heals is worth two that only look pretty.',
+  animals:    (p) => `Have you met ${p.petName}, my ${ANIMALS[p.animal].single}? ${ANIMALS[p.animal].fact}`,
+  bees:       () => 'The bees are calm today. When they get restless, something is coming. They always know.',
+  games:      () => pick(['I have a swing! It goes SO high.', "I'm the fastest on this road. Ask anyone. Except Pip."]),
+  stories:    () => pick(STORIES),
+};
+const ACTIVITY = {
+  flowers:    (p) => `fusses over the ${FLOWERS[p.flower].label} all day`,
+  trees:      (p) => `talks to the ${TREES[p.tree].label} tree when nobody is looking`,
+  topiary:    () => 'trims the bushes into shapes. One is supposed to be a swan',
+  vegetables: (p) => `is very serious about ${VEGETABLES[p.veg].label}`,
+  herbs:      () => 'knows every herb in the valley by smell',
+  animals:    (p) => `won't stop talking to the ${ANIMALS[p.animal].plural}`,
+  bees:       () => 'says the bees sing in the mornings',
+  games:      () => 'never sits still for more than a minute',
+  stories:    () => 'tells the same three stories. Every. Single. Day',
+};
+
+function roleLabel(p) {
+  if (p.group === 'child') return 'Child';
+  if (p.group === 'teen') return 'Youth';
+  const label = PROFESSIONS[p.profession].label;
+  return p.retired ? `Retired ${label}` : label;
+}
+
+function residentDialogue(p, h) {
+  const first = [pick(GREETINGS[p.temperament]).replace('{surname}', p.surname)];
+  if (p.group === 'child') first.push(`When I grow up I'm going to be ${pick(DREAM_JOBS)}!`);
+  else if (p.group === 'teen') {
+    const parent = h.members.find(m => m.rel === 'adult' && !m.retired);
+    first.push(parent
+      ? `I'm learning to be a ${PROFESSIONS[parent.profession].label.toLowerCase()}, like my ${relationWord(p, parent)}. Mostly I sweep.`
+      : 'Nobody lets me do anything interesting around here.');
+  } else if (p.retired) first.push(`I was a ${PROFESSIONS[p.profession].label.toLowerCase()} for forty years. Now my hands only work the garden.`);
+  else first.push(pick(PROFESSIONS[p.profession].lines));
+
+  first.push(INTEREST_LINES[p.interests[0]](p));
+  const other = h.members.find(m => m !== p);
+  if (other && rand() < 0.8) first.push(`My ${relationWord(p, other)} ${other.first} ${ACTIVITY[other.interests[0]](other)}.`);
+  if (p.temperament === 'gossip') first.push(pick(RUMORS));
+
+  const second = [p.interests[1] ? INTEREST_LINES[p.interests[1]](p) : pick(FAREWELLS[p.temperament])];
+  return [first, second];
+}
+
+function lookFor(p, h) {
+  const prof = p.profession && !p.retired ? PROFESSIONS[p.profession] : null;
+  const old = p.group === 'elder';
+  const look = {
+    skin: h.skin,
+    shirt: p.favColor,
+    pants: pick([0x3a3a3a, 0x4a3a2a, 0x5a4a3a, 0x2d2d3a]),
+    hair: old ? pick(GRAY_HAIR) : (rand() < 0.7 ? h.hair : pick(HAIR_COLORS)),
+    dress: p.sex === 'f' && rand() < 0.85,
+    apron: !!prof?.apron,
+    scale: between(...AGE_GROUPS[p.group].scale),
+  };
+  if (p.sex === 'm' && ((p.group === 'adult' && rand() < 0.45) || (old && rand() < 0.6))) look.beard = look.hair;
+  if (prof?.hat) { look.hat = prof.hat; look.hatColor = prof.hatColor; }
+  else if (old && p.sex === 'f' && rand() < 0.5) { look.hat = 'hood'; look.hatColor = pick([0x6a5a7a, 0x7a6a5a, 0x5a6a7a]); }
+  else if (p.group !== 'child' && rand() < 0.15) { look.hat = 'cap'; look.hatColor = pick([0x6b4a2b, 0x4a4a4a]); }
+  return look;
+}
+
+// ============================================================
+//  ANIMALS (wander inside their pens)
+// ============================================================
+const animals = [];
+const legs = (root, color, xs, zs, h, t) => { for (const x of xs) for (const z of zs) add(root, box(t, h, t), color, x, h / 2, z); };
+const ANIMAL_BODIES = {
+  chicken(r, c) {
+    add(r, box(0.28, 0.26, 0.38), c, 0, 0.3, 0); add(r, box(0.2, 0.15, 0.08), c, 0, 0.4, -0.2);
+    add(r, box(0.16, 0.18, 0.16), c, 0, 0.48, 0.18); add(r, box(0.05, 0.08, 0.12), 0xc0392b, 0, 0.6, 0.18);
+    add(r, box(0.06, 0.05, 0.08), 0xe8a03a, 0, 0.47, 0.3); legs(r, 0xe8a03a, [-0.07, 0.07], [0], 0.17, 0.04);
+  },
+  goose(r, c) {
+    add(r, box(0.36, 0.32, 0.6), c, 0, 0.38, 0); add(r, box(0.1, 0.42, 0.1), c, 0, 0.7, 0.26);
+    add(r, box(0.13, 0.12, 0.22), c, 0, 0.92, 0.32); add(r, box(0.07, 0.05, 0.12), 0xe8a03a, 0, 0.9, 0.46);
+    legs(r, 0xe8a03a, [-0.08, 0.08], [0], 0.22, 0.05);
+  },
+  rabbit(r, c) {
+    add(r, box(0.28, 0.26, 0.42), c, 0, 0.2, 0); add(r, box(0.22, 0.2, 0.2), c, 0, 0.32, 0.22);
+    for (const sx of [-1, 1]) add(r, box(0.06, 0.22, 0.04), c, sx * 0.06, 0.5, 0.2);
+    add(r, box(0.1, 0.1, 0.06), 0xf2f2f2, 0, 0.22, -0.23);
+  },
+  pig(r, c) {
+    add(r, box(0.6, 0.5, 1.0), c, 0, 0.55, 0); add(r, box(0.45, 0.4, 0.35), c, 0, 0.6, 0.6);
+    add(r, box(0.22, 0.16, 0.08), 0xd88880, 0, 0.55, 0.8);
+    for (const sx of [-1, 1]) add(r, box(0.12, 0.12, 0.04), c, sx * 0.15, 0.85, 0.55);
+    legs(r, c, [-0.2, 0.2], [-0.32, 0.32], 0.3, 0.14);
+  },
+  sheep(r, c) {
+    add(r, box(0.75, 0.6, 1.0), c, 0, 0.7, 0); add(r, box(0.3, 0.36, 0.36), 0x2a2a2a, 0, 0.85, 0.6);
+    legs(r, 0x2a2a2a, [-0.22, 0.22], [-0.3, 0.3], 0.42, 0.12);
+  },
+  goat(r, c) {
+    add(r, box(0.5, 0.45, 0.9), c, 0, 0.72, 0); add(r, box(0.28, 0.32, 0.38), c, 0, 0.98, 0.55);
+    for (const sx of [-1, 1]) add(r, box(0.06, 0.28, 0.06), 0xd8c8a8, sx * 0.08, 1.2, 0.45).rotation.x = -0.5;
+    add(r, box(0.08, 0.14, 0.06), 0xd8d0c0, 0, 0.8, 0.72);
+    legs(r, c, [-0.17, 0.17], [-0.3, 0.3], 0.5, 0.1);
+  },
+};
+function spawnAnimal(type, x, z, bounds) {
+  const A = ANIMALS[type], root = new THREE.Group();
+  ANIMAL_BODIES[type](root, pick(A.colors));
+  root.position.set(x, 0, z);
+  root.rotation.y = rand() * Math.PI * 2;
+  root.userData.dynamic = true;
+  scene.add(root);
+  animals.push({ root, x, z, bounds, speed: A.speed, hop: A.hop, target: null, wait: rand() * 3, phase: rand() * 6, moving: false });
+}
+function updateAnimal(a, dt, time) {
+  a.moving = false;
+  if (a.wait > 0) a.wait -= dt;
+  else {
+    const b = a.bounds;
+    a.target ??= { x: b.minX + Math.random() * (b.maxX - b.minX), z: b.minZ + Math.random() * (b.maxZ - b.minZ) };
+    const dx = a.target.x - a.x, dz = a.target.z - a.z, dist = Math.hypot(dx, dz);
+    if (dist < 0.1) { a.target = null; a.wait = 1 + Math.random() * 4; }
+    else {
+      const step = Math.min(dist, a.speed * dt);
+      a.x += dx / dist * step; a.z += dz / dist * step;
+      turnToward(a.root, Math.atan2(dx, dz), dt * 5);
+      a.moving = true;
+    }
+  }
+  const hop = a.hop && a.moving ? Math.abs(Math.sin(time * 10 + a.phase)) * 0.12 : 0;
+  a.root.position.set(a.x, hop, a.z);
+  a.root.rotation.x = a.moving ? 0 : Math.max(0, Math.sin(time * 1.5 + a.phase)) * 0.15; // grazing / pecking
+}
+
+// Bees buzzing around hives
+const bees = [];
+function spawnBees(x, y, z) {
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(box(0.07, 0.06, 0.09), mat(0xe8c04a));
+    m.userData.dynamic = true;
+    scene.add(m);
+    bees.push({ m, x, y, z, r: 0.4 + rand() * 0.6, speed: 2 + rand() * 2, phase: rand() * 6 });
+  }
+}
+function updateBees(time) {
+  for (const b of bees) {
+    const t = time * b.speed + b.phase;
+    b.m.position.set(b.x + Math.cos(t) * b.r, b.y + Math.sin(t * 1.7) * 0.25, b.z + Math.sin(t) * b.r);
+  }
+}
+
+// ============================================================
+//  YARD FEATURES (all in the house group's local space)
+// ============================================================
+function fruitTree(g, x, z, key) {
+  const T = TREES[key];
+  addCollider(add(g, box(0.35, 2, 0.35), 0x6b4a2b, x, 1, z));
+  add(g, new THREE.IcosahedronGeometry(1.4, 0), T.leaf, x, 2.8, z);
+  if (!T.fruit) return;
+  g.updateMatrixWorld(true);
+  for (let i = 0; i < 14; i++) {
+    const a = rand() * Math.PI * 2, y = (rand() - 0.6) * 1.2, r = Math.sqrt(1.35 * 1.35 - y * y);
+    const p = g.localToWorld(tmpV.set(x + Math.cos(a) * r, 2.8 + y, z + Math.sin(a) * r));
+    scatter('fruit', T.fruit, p.x, p.y, p.z);
+  }
+}
+function topiary(g, x, z) {
+  g.updateMatrixWorld(true);
+  for (const ox of [-0.9, 0, 0.9]) {
+    add(g, box(0.3, 0.4, 0.3), STONE, x + ox, 0.2, z);
+    const s = ox === 0 ? 0.55 : 0.42, p = g.localToWorld(tmpV.set(x + ox, 0.4 + s, z));
+    scatter('bush', 0x2f6f2f, p.x, p.y, p.z, s);
+  }
+}
+function swing(g, x, z) {
+  for (const sx of [-1, 1]) addCollider(add(g, box(0.15, 2.4, 0.15), WOOD, x + sx, 1.2, z));
+  add(g, box(2.2, 0.12, 0.12), WOOD, x, 2.4, z);
+  for (const sx of [-1, 1]) add(g, box(0.03, 1.55, 0.03), 0xc8b88a, x + sx * 0.3, 1.62, z);
+  add(g, box(0.8, 0.06, 0.3), WOOD, x, 0.82, z);
+}
+function gardenBench(g, x, z) {
+  addCollider(add(g, box(1.8, 0.12, 0.55), WOOD, x, 0.5, z));
+  add(g, box(1.8, 0.55, 0.1), WOOD, x, 0.82, z - 0.25);
+  for (const sx of [-1, 1]) add(g, box(0.12, 0.5, 0.45), BEAM, x + sx * 0.75, 0.25, z);
+}
+function hive(g, x, z) {
+  for (let i = 0; i < 3; i++) add(g, box(0.6, 0.24, 0.6), i % 2 ? 0xe0c070 : 0xd9b36a, x, 0.32 + i * 0.25, z);
+  add(g, box(0.16, 0.2, 0.16), 0x6b4a2b, x, 0.1, z);
+  add(g, box(0.72, 0.06, 0.72), 0x6e4b3a, x, 1.0, z);
+  hitBox(g, x, 0.5, z, 0.7, 1, 0.7);
+  g.updateMatrixWorld(true);
+  const p = g.localToWorld(tmpV.set(x, 1.3, z));
+  spawnBees(p.x, p.y, p.z);
+}
+function animalPen(g, x0, x1, z0, z1, type) { // z0 < z1
+  for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x0, z1, x1, z1], [x0, z0, x0, z1], [x1, z0, x1, z1]]) boundary(g, ax, az, bx, bz, false, WOOD);
+  add(g, box(1.2, 0.35, 0.4), WOOD, x0 + 0.9, 0.18, z1 - 0.5); // trough
+  add(g, box(1.0, 0.05, 0.3), 0x6a8aa0, x0 + 0.9, 0.36, z1 - 0.5);
+  g.updateMatrixWorld(true);
+  const a = g.localToWorld(new THREE.Vector3(x0 + 0.5, 0, z0 + 0.5)), b = g.localToWorld(new THREE.Vector3(x1 - 0.5, 0, z1 - 0.5));
+  const bounds = { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
+  for (let i = randInt(...ANIMALS[type].count); i > 0; i--) {
+    spawnAnimal(type, between(bounds.minX, bounds.maxX), between(bounds.minZ, bounds.maxZ), bounds);
+  }
+}
+function vegPatch(g, x0, x1, z0, z1, veg) {
+  g.updateMatrixWorld(true);
+  for (let rz = z1 - 0.5; rz > z0 + 0.3; rz -= 0.9) {
+    add(g, box(x1 - x0, 0.18, 0.5), 0x5a3d26, (x0 + x1) / 2, 0.09, rz);
+    const step = veg === 'pumpkins' ? 0.9 : veg === 'cabbages' ? 0.6 : 0.4;
+    for (let cx = x0 + 0.3; cx <= x1 - 0.3; cx += step) {
+      const p = g.localToWorld(tmpV.set(cx, 0.18, rz));
+      if (veg === 'cabbages') scatter('bush', 0x8ab04a, p.x, p.y + 0.15, p.z, 0.25);
+      else if (veg === 'pumpkins') scatter('bush', 0xe8862a, p.x, p.y + 0.15, p.z, [0.32, 0.22, 0.32]);
+      else if (veg === 'carrots') scatter('crop', 0x5a9a3a, p.x, p.y + 0.2, p.z, 0.7);
+      else scatter('spike', 0x7ab04a, p.x, p.y + 0.3, p.z, [2, 2.2, 2]);
     }
   }
 }
 
-// Houses along the 4 roads, facing the road, each on its own lot
+// Workshop props beside the house (a narrow strip along local Z, centered at x)
+const PROPS = {
+  lumber(g, x) {
+    for (let layer = 0; layer < 4; layer++) for (let i = 0; i < 3; i++) add(g, box(0.28, 0.1, 2.6), 0xc8a06a, x - 0.35 + i * 0.35, 0.05 + layer * 0.11, -0.6);
+    add(g, box(0.9, 0.08, 0.2), WOOD, x, 0.7, 1.6);
+    for (const sz of [-1, 1]) add(g, box(0.8, 0.7, 0.08), WOOD, x, 0.35, 1.6 + sz * 0.3);
+    hitBox(g, x, 0.4, 0.3, 1.2, 0.8, 4);
+  },
+  logs(g, x) {
+    const log = new THREE.CylinderGeometry(0.22, 0.22, 2, 7).rotateX(Math.PI / 2);
+    for (const [ox, y] of [[-0.46, 0.22], [0, 0.22], [0.46, 0.22], [-0.23, 0.6], [0.23, 0.6], [0, 0.98]]) add(g, log, 0x7a5a3a, x + ox, y, -0.8);
+    add(g, cyl(0.35, 0.4, 0.5, 8), 0x8a6a4a, x, 0.25, 1.4);
+    add(g, box(0.06, 0.06, 0.7), 0x6b4a2b, x, 0.75, 1.4).rotation.x = 0.9;
+    add(g, box(0.05, 0.16, 0.22), 0x9a9a9a, x, 0.55, 1.65);
+    hitBox(g, x, 0.6, 0.2, 1.4, 1.2, 4);
+  },
+  clothline(g, x, colors) {
+    for (const z of [-2, 2]) addCollider(add(g, box(0.1, 2, 0.1), WOOD, x, 1, z));
+    add(g, box(0.02, 0.02, 4), 0xc8b88a, x, 1.95, 0);
+    for (let i = 0; i < 4; i++) add(g, box(0.04, 0.7, 0.75), colors[i % colors.length], x, 1.55, -1.4 + i * 0.95);
+  },
+  pots(g, x) {
+    add(g, box(0.5, 0.8, 2), WOOD, x, 0.4, -0.8);
+    for (let i = 0; i < 4; i++) add(g, cyl(0.12 + rand() * 0.06, 0.1, 0.25 + rand() * 0.15, 8), 0xb5653a, x, 0.95, -1.5 + i * 0.45);
+    for (const z of [0.6, 1.0]) add(g, cyl(0.22, 0.16, 0.5, 8), 0xa8582f, x, 0.25, z);
+    add(g, new THREE.SphereGeometry(0.75, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), STONE, x, 0, 1.9);
+    hitBox(g, x, 0.5, 0.2, 1.4, 1, 4.4);
+  },
+  hides(g, x) {
+    for (const z of [-1, 1]) addCollider(add(g, box(0.12, 1.8, 0.12), WOOD, x, 0.9, z));
+    add(g, box(0.1, 0.1, 2.2), WOOD, x, 1.75, 0);
+    for (const z of [-0.5, 0.5]) add(g, box(0.05, 1.0, 0.8), pick([0x8a6a4a, 0x6b4a2b, 0xa08060]), x, 1.2, z).rotation.z = 0.1;
+  },
+  nets(g, x) {
+    for (const z of [-1.2, 1.2]) addCollider(add(g, box(0.12, 2, 0.12), WOOD, x, 1, z));
+    add(g, box(0.03, 1.2, 2.3), 0x3a4a3a, x, 1.2, 0);
+    for (const z of [1.7, 1.9]) add(g, box(0.04, 2.2, 0.04), 0x6b4a2b, x + 0.3, 1.1, z).rotation.x = 0.15;
+    addCollider(add(g, cyl(0.35, 0.35, 0.9, 10), WOOD, x, 0.45, -1.9));
+  },
+  hives(g, x) { hive(g, x, -1); hive(g, x, 0.6); },
+  herbrack(g, x) {
+    for (const z of [-1, 1]) addCollider(add(g, box(0.12, 1.9, 0.12), WOOD, x, 0.95, z));
+    add(g, box(0.1, 0.1, 2.2), WOOD, x, 1.85, 0);
+    const bunch = new THREE.ConeGeometry(0.1, 0.35, 5).rotateX(Math.PI);
+    for (let i = 0; i < 6; i++) add(g, bunch, pick([0x5a8a3a, 0x8a9a5a, 0x9a7ab8]), x, 1.55, -0.85 + i * 0.34);
+  },
+  boots(g, x) {
+    addCollider(add(g, box(0.5, 0.5, 1.4), WOOD, x, 0.25, 0));
+    for (let i = 0; i < 4; i++) add(g, box(0.12, 0.2, 0.25), 0x4a2a1a, x, 0.6, -0.5 + i * 0.33);
+  },
+  candles(g, x) {
+    addCollider(add(g, box(0.6, 0.8, 1.4), WOOD, x, 0.4, 0));
+    for (let i = 0; i < 6; i++) {
+      const cz = -0.5 + i * 0.2, ch = 0.15 + rand() * 0.15;
+      add(g, cyl(0.04, 0.04, ch, 6), 0xf2ead0, x, 0.8 + ch / 2, cz);
+      add(g, box(0.03, 0.05, 0.03), 0xffb340, x, 0.82 + ch, cz, 0xff8a00);
+    }
+  },
+  cart(g, x) {
+    add(g, box(1.2, 0.4, 2), WOOD, x, 0.65, 0);
+    for (const sx of [-1, 1]) add(g, cyl(0.45, 0.45, 0.1, 10), 0x5a3d26, x + sx * 0.65, 0.45, 0).rotation.z = Math.PI / 2;
+    add(g, box(0.08, 0.08, 1.4), WOOD, x, 0.6, 1.6);
+    g.updateMatrixWorld(true);
+    const p = g.localToWorld(tmpV.set(x, 0.85, 0));
+    scatter('bush', 0xd9c27a, p.x, p.y + 0.15, p.z, [0.55, 0.35, 0.85]);
+    hitBox(g, x, 0.6, 0.3, 1.5, 1.2, 2.8);
+  },
+};
+
+// Builds a lot around a house from what its family likes and does.
+// Returns spots where each resident likes to stand: { owner, lx, lz, lrot }
+function buildLot(g, w, d, yard, h) {
+  const L = w + 5, front = d / 2 + yard - 0.4;
+  const who = (it) => h.members.filter(p => p.interests.includes(it));
+  const spots = [];
+  const spot = (owner, lx, lz, lrot) => spots.push({ owner, lx, lz, lrot });
+
+  add(g, box(1.4, 0.04, yard), 0xc9bca0, 0, 0.03, d / 2 + yard / 2); // stone path to the road
+
+  // --- beds under the windows: favorite flowers, else herbs, else gravel ---
+  const flowerFans = who('flowers'), herbFans = who('herbs');
+  const bw = w / 2 - 1.3;
+  [-1, 1].forEach((sx, i) => {
+    const bx = sx * (1.1 + bw / 2);
+    if (flowerFans.length) {
+      const fan = flowerFans[i % flowerFans.length];
+      flowerBed(g, bx, d / 2 + 0.6, bw, 0.9, { species: fan.flower });
+      spot(fan, bx, d / 2 + 1.7, Math.PI);
+    } else if (herbFans.length) {
+      flowerBed(g, bx, d / 2 + 0.6, bw, 0.9, { species: 'herbs' });
+      spot(herbFans[0], bx, d / 2 + 1.7, Math.PI);
+    } else add(g, box(bw, 0.06, 0.9), 0x9a9080, bx, 0.03, d / 2 + 0.6);
+  });
+  if (flowerFans.length) { // window boxes
+    const sp = FLOWERS[flowerFans[0].flower].shape === 'tall' ? 'tulips' : flowerFans[0].flower;
+    for (const sx of [-1, 1]) flowerBed(g, sx * w * 0.3, d / 2 + 0.22, 1.1, 0.3, { y: 0.8, height: 0.22, color: BEAM, species: sp });
+  }
+
+  // --- hedge or fence; topiary lovers keep hedges and frame the gate with cypresses ---
+  const topiaryFans = who('topiary');
+  const hedge = topiaryFans.length > 0 || rand() < 0.4;
+  boundary(g, -L / 2, front, -1.1, front, hedge);
+  boundary(g, 1.1, front, L / 2, front, hedge);
+  for (const sx of [-1, 1]) boundary(g, sx * L / 2, 0, sx * L / 2, front, hedge);
+  if (topiaryFans.length) {
+    for (const sx of [-1, 1]) addCollider(add(g, new THREE.ConeGeometry(0.45, 2.8, 6), 0x2f5f2f, sx * 1.7, 1.4, front - 0.6));
+  }
+
+  // --- front yard: one feature per half, from the family's interests ---
+  const wishes = [];
+  for (const p of h.members) for (const it of p.interests) {
+    if (['trees', 'games', 'topiary', 'stories', 'flowers', 'herbs'].includes(it)) wishes.push([it, p]);
+  }
+  const hz = (d / 2 + 1.3 + front - 0.5) / 2;
+  [-1, 1].forEach((sx, i) => {
+    const hx = sx * (L / 4 + 0.3), wish = wishes[i];
+    g.updateMatrixWorld(true);
+    if (!wish) {
+      const p = g.localToWorld(tmpV.set(hx, 0, hz));
+      scatter('bush', pick(GREENS), p.x, 0.5, p.z, 0.7 + rand() * 0.3);
+      return;
+    }
+    const [it, p] = wish;
+    switch (it) {
+      case 'trees':   fruitTree(g, hx, hz, p.tree); spot(p, hx, hz + 1.7, Math.PI); break;
+      case 'games':   swing(g, hx, hz); spot(p, hx, hz + 0.9, Math.PI); break;
+      case 'topiary': topiary(g, hx, hz); spot(p, hx, hz + 1.3, Math.PI); break;
+      case 'stories': gardenBench(g, hx, hz); spot(p, hx + 1.4, hz + 0.3, 0); break;
+      case 'flowers': flowerBed(g, hx, hz, 2.2, 2.2, { species: p.flower }); spot(p, hx, hz + 1.6, Math.PI); break;
+      case 'herbs':   flowerBed(g, hx, hz, 2.2, 2.2, { species: 'herbs' }); spot(p, hx, hz + 1.6, Math.PI); break;
+    }
+  });
+
+  // --- beside the house: workshop props of whoever still works ---
+  const workers = h.members.filter(p => p.profession && !p.retired && PROFESSIONS[p.profession].prop);
+  workers.slice(0, 2).forEach((p, i) => {
+    const sx = i ? 1 : -1, ax = sx * (w / 2 + 1.25), prof = PROFESSIONS[p.profession];
+    PROPS[prof.prop](g, ax, h.members.map(m => m.favColor));
+    spot(p, ax, d / 2 + 0.9, Math.PI);
+    if (prof.sign) { // shop sign by the road
+      add(g, box(0.15, 2.4, 0.15), BEAM, sx * 2.6, 1.2, front + 0.35);
+      const sign = makeSign(prof.label, 1.5, 0.45);
+      sign.position.set(sx * 2.6, 2.0, front + 0.45);
+      g.add(sign);
+    }
+  });
+
+  // --- back yard: animal pen and/or vegetable patch, beehives in the corners ---
+  const animalFans = who('animals'), vegFans = who('vegetables'), beeFans = who('bees');
+  const z0 = -d / 2 - 5.6, z1 = -d / 2 - 1.4, bwid = w * 0.8;
+  const parts = [];
+  if (animalFans.length) parts.push('pen');
+  if (vegFans.length) parts.push('veg');
+  const seg = bwid / Math.max(1, parts.length);
+  parts.forEach((part, i) => {
+    const x0 = -bwid / 2 + i * seg + (i ? 0.3 : 0), x1 = -bwid / 2 + (i + 1) * seg - (i < parts.length - 1 ? 0.3 : 0);
+    if (part === 'pen') { animalPen(g, x0, x1, z0, z1, animalFans[0].animal); spot(animalFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI); }
+    else { vegPatch(g, x0, x1, z0, z1, vegFans[0].veg); spot(vegFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI); }
+  });
+  if (beeFans.length && !workers.some(p => p.profession === 'beekeeper')) {
+    for (const sx of [-1, 1]) hive(g, sx * (w / 2 + 1.3), -d / 2 - 1.2);
+    spot(beeFans[0], w / 2 + 1.3, -d / 2 + 0.2, Math.PI);
+  }
+
+  return spots;
+}
+
+// Turns some family members into NPCs, standing at their favorite spot or wandering
+let residentCount = 0;
+function placeResidents(g, d, yard, h, spots) {
+  const front = d / 2 + yard - 0.4;
+  const young = h.members.filter(p => p.group === 'child' || p.group === 'teen');
+  const grown = h.members.filter(p => !young.includes(p));
+  const visible = [];
+  if (grown.length) visible.push(pick(grown));
+  if (young.length && rand() < 0.6) visible.push(pick(young));
+
+  for (const p of visible) {
+    const def = { name: `${p.first} ${p.surname}`, role: roleLabel(p), look: lookFor(p, h),
+                  dialogue: residentDialogue(p, h), speed: AGE_GROUPS[p.group].speed };
+    const mine = spots.filter(s => s.owner === p);
+    g.updateMatrixWorld(true);
+    if (young.includes(p)) {  // kids roam the front yard and the road
+      const c = g.localToWorld(tmpV.set(0, 0, front + 1.5));
+      Object.assign(def, { behavior: 'wander', home: [c.x, c.z], radius: 5 });
+    } else if (mine.length && rand() < 0.75) {
+      const s = pick(mine), key = `resident${residentCount++}`;
+      SPOTS[key] = spotFrom(g, s.lx, s.lz, s.lrot);
+      Object.assign(def, { behavior: 'stand', spot: key });
+    } else {
+      const c = g.localToWorld(tmpV.set(0, 0, d / 2 + yard / 2));
+      Object.assign(def, { behavior: 'wander', home: [c.x, c.z], radius: yard / 2 - 0.5 });
+    }
+    NPCS.push(def);
+  }
+}
+
+// Houses along the 4 roads: each family shapes its own house and lot
 for (const [dx, dz] of ROADS) {
   for (const dist of LOT_DISTANCES) {
     for (const side of [-1, 1]) {
       const px = -dz * side, pz = dx * side;  // perpendicular to the road
-      const twoStory = rand() < 0.4;
-      const w = 7 + rand() * 2, d = 6 + rand() * 1.5;
-      const h = twoStory ? 5.6 + rand() * 0.6 : 3.8 + rand() * 0.6;
+      const h = makeHousehold(), n = h.members.length;
+      const elderly = h.members.every(p => p.group === 'elder');
+      const twoStory = n >= 4 || rand() < 0.25;
+      const w = 6.8 + n * 0.4 + rand(), d = 6 + rand() * 1.5;
+      const height = twoStory ? 5.6 + rand() * 0.6 : 3.8 + rand() * 0.6;
+      const yard = LOT_OFFSET - d / 2 - ROAD_WIDTH / 2 - 0.6;
+      const crafty = h.members.some(p => ['potter', 'chandler'].includes(p.profession) && !p.retired);
       const g = makeHouse({
         x: dx * dist + px * LOT_OFFSET, z: dz * dist + pz * LOT_OFFSET,
-        facing: [-px, -pz], w, d, h, twoStory,
-        wall: pick(WALL_COLORS), roof: pick(ROOF_COLORS), chimney: rand() > 0.3,
+        facing: [-px, -pz], w, d, h: height, twoStory,
+        wall: elderly ? pick([0xcfc3a5, 0xd6caa8]) : pick(WALL_COLORS),
+        roof: elderly ? 0x6a7a4a : pick(ROOF_COLORS),           // old houses get mossy roofs
+        shutter: h.members[0].favColor,
+        chimney: crafty || rand() > 0.3,
       });
-      addGarden(g, w, d, LOT_OFFSET - d / 2 - ROAD_WIDTH / 2 - 0.6);
+      const spots = buildLot(g, w, d, yard, h);
+      placeResidents(g, d, yard, h, spots);
     }
   }
 }
@@ -601,21 +1296,21 @@ for (const [dx, dz] of ROADS) {
   for (const [bx, bz] of [[-5.4, d / 2 + 1], [-4.5, d / 2 + 1.5], [5.4, d / 2 + 1.1]]) {
     addCollider(add(g, cyl(0.45, 0.45, 1.1, 10), WOOD, bx, 0.55, bz));
   }
-  for (const sx of [-1, 1]) flowerBed(g, sx * 3.2, d / 2 + 0.7, 2.6, 0.9);
+  for (const sx of [-1, 1]) flowerBed(g, sx * 3.2, d / 2 + 0.7, 2.6, 0.9, { species: 'roses' });
   SPOTS.tavern = spotFrom(g, 2.2, d / 2 + 1.6);
 }
 
 // --- Chapel (north-east corner) ---
 {
-  const w = 9, d = 15;
-  const g = makeHouse({ x: 26, z: -26, facing: [0, 1], w, d, h: 6.5, wall: 0xcfcac0, roof: 0x55606e, chimney: false });
+  const w = 8, d = 15;
+  const g = makeHouse({ x: 28, z: -26, facing: [0, 1], w, d, h: 6.5, wall: 0xcfcac0, roof: 0x55606e, chimney: false });
   const tower = add(g, box(3.5, 14, 3.5), 0xc4bfb4, 0, 7, -5);
   const spire = add(g, new THREE.ConeGeometry(2.9, 5, 4), 0x55606e, 0, 16.5, -5);
   spire.rotation.y = Math.PI / 4;
   const emblem = add(g, cyl(0.55, 0.55, 0.08, 16), 0xe8c04a, 0, 3.6, d / 2 + 0.06, 0x5a4000);
   emblem.rotation.x = Math.PI / 2;
   camBlockers.push(tower);
-  for (const sx of [-1, 1]) flowerBed(g, sx * 2.4, d / 2 + 0.7, 2.2, 0.9, { colors: [0xf6f6f6, 0xffd166] });
+  for (const sx of [-1, 1]) flowerBed(g, sx * 2.3, d / 2 + 0.7, 2.0, 0.9, { species: 'lilies' });
   SPOTS.chapel = spotFrom(g, 2.2, d / 2 + 1.6);
 }
 
@@ -687,9 +1382,10 @@ for (const [dx, dz] of ROADS) {
   add(g, box(0.08, 0.08, 2.4), BEAM, 0, 1.7, 0).rotation.y = Math.PI / 2;
   add(g, prismGeo(1.3, 0.8, 2.8), 0x8a3b2e, 0, 2.2, 0).rotation.y = Math.PI / 2;
   addCollider(ring);
+  const plazaFlowers = ['tulips', 'roses', 'daisies', 'lavender'];
   for (let i = 0; i < 4; i++) {
     const a = (i + 0.5) * Math.PI / 2;
-    addCollider(flowerBed(scene, Math.sin(a) * 4.6, Math.cos(a) * 4.6, 1.8, 1.8, { height: 0.5, color: STONE }));
+    addCollider(flowerBed(scene, Math.sin(a) * 4.6, Math.cos(a) * 4.6, 1.8, 1.8, { height: 0.5, color: STONE, species: plazaFlowers[i] }));
   }
   SPOTS.well = { x: 0, z: 3.0, rot: 0 };
 }
@@ -753,7 +1449,7 @@ for (let i = 0; i < 8; i++) {
   add(bench, box(2.2, 0.6, 0.1), WOOD, 0, 0.85, -0.3);
   for (const sx of [-1, 1]) add(bench, box(0.12, 0.5, 0.5), BEAM, sx * 0.95, 0.25, 0);
   addCollider(seat);
-  for (const sx of [-1, 1]) addCollider(flowerBed(bench, sx * 1.7, 0, 0.8, 0.8, { height: 0.5, color: STONE }));
+  for (const sx of [-1, 1]) addCollider(flowerBed(bench, sx * 1.7, 0, 0.8, 0.8, { height: 0.5, color: STONE, species: 'roses' }));
 
   const r = PLAZA_RADIUS - 1, x = Math.sin(a) * r, z = Math.cos(a) * r;
   addCollider(add(scene, box(0.18, 4, 0.18), 0x2a2a2a, x, 2, z));
@@ -785,6 +1481,36 @@ for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
 }
 
 buildInstances(); // must come after every scatter() call
+
+// ============================================================
+//  PERFORMANCE: merge every static mesh that shares a material into one.
+//  Thousands of draw calls become ~100. Moving things (NPCs, animals, bees)
+//  and camera blockers are left alone. Must run after the world is built.
+// ============================================================
+function mergeStatic() {
+  scene.updateMatrixWorld(true);
+  const keep = new Set(camBlockers), byMat = new Map();
+  const collect = (obj) => {
+    for (const c of [...obj.children]) {
+      if (c.userData.dynamic) continue;
+      if (c.isMesh && !c.isInstancedMesh && c.visible && !keep.has(c) && !Array.isArray(c.material) && c.children.length === 0) {
+        let geo = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
+        for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+        geo.applyMatrix4(c.matrixWorld);
+        if (!byMat.has(c.material)) byMat.set(c.material, []);
+        byMat.get(c.material).push(geo);
+        c.parent.remove(c);
+      } else collect(c);
+    }
+  };
+  collect(scene);
+  for (const [material, geos] of byMat) {
+    const merged = new THREE.Mesh(mergeGeometries(geos), material);
+    merged.castShadow = merged.receiveShadow = true;
+    scene.add(merged);
+  }
+}
+mergeStatic();
 
 // ============================================================
 //  CHARACTERS (player and NPCs share the same body builder)
@@ -1287,6 +2013,8 @@ renderer.setAnimationLoop(() => {
   const time = clock.elapsedTime;
   updatePlayer(dt, time);
   for (const n of npcs) updateNPC(n, dt, time);
+  for (const a of animals) updateAnimal(a, dt, time);
+  updateBees(time);
   updateDialogue(dt);
   updateCamera(dt);
   renderer.render(scene, camera);
