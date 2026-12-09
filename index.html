@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Millbrook - Village Prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+  #hud {
+    position: fixed; top: 12px; left: 12px; color: #fff; font-size: 14px; line-height: 1.5;
+    background: rgba(0,0,0,.45); padding: 10px 14px; border-radius: 8px; pointer-events: none;
+  }
+  #hud b { color: #ffd76a; }
+  #place { font-family: Georgia, serif; font-size: 20px; color: #f3e2b3; margin-bottom: 4px; }
+  #labels div {
+    position: fixed; left: 0; top: 0; color: #fff; font-size: 13px; text-align: center; white-space: nowrap;
+    text-shadow: 0 1px 3px #000, 0 0 2px #000; pointer-events: none; display: none;
+  }
+  #labels small { display: block; font-size: 11px; color: #ffd76a; }
+  #prompt {
+    position: fixed; left: 50%; bottom: 190px; transform: translateX(-50%); color: #fff; font-size: 16px;
+    background: rgba(0,0,0,.55); padding: 6px 14px; border-radius: 6px; display: none; pointer-events: none;
+  }
+  #prompt b { color: #ffd76a; }
+  #dialogue {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(720px, 90vw);
+    background: rgba(28, 20, 12, .9); border: 2px solid #c9a26b; border-radius: 10px; padding: 14px 20px 10px;
+    color: #f3e9d2; font-family: Georgia, serif; display: none; pointer-events: none;
+  }
+  #dlg-name { color: #ffd76a; font-weight: bold; font-size: 18px; margin-bottom: 6px; }
+  #dlg-name span { color: #c9a26b; font-weight: normal; font-size: 14px; }
+  #dlg-text { font-size: 17px; line-height: 1.45; min-height: 50px; }
+  #dlg-hint { text-align: right; font-size: 12px; color: #c9a26b; margin-top: 4px; }
+  #click-overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 22px; background: rgba(0,0,0,.35); cursor: pointer;
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">
+  <div id="place">Millbrook</div>
+  <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
+  <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse
+</div>
+<div id="labels"></div>
+<div id="prompt"></div>
+<div id="dialogue">
+  <div id="dlg-name"></div>
+  <div id="dlg-text"></div>
+  <div id="dlg-hint">[E] continue</div>
+</div>
+<div id="click-overlay">Click to play</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ============================================================
+//  SETTINGS (tweak freely)
+// ============================================================
+const CFG = {
+  walkSpeed: 5,         // units per second
+  runSpeed: 9,
+  groundAccel: 14,      // how fast it reaches target speed (on ground)
+  airAccel: 4,          // air control
+  jumpForce: 11,
+  gravity: 30,
+  coyoteTime: 0.12,     // can still jump shortly after leaving a ledge
+  jumpBuffer: 0.12,     // pressing jump just before landing still counts
+  radius: 0.4,          // size of the player's collision box
+  height: 1.8,
+  mouseSensitivity: 0.0025,
+  talkRange: 3,         // how close you need to be to talk to an NPC
+  labelRange: 14,       // NPC names show up within this distance
+  textSpeed: 45,        // dialogue typewriter, characters per second
+};
+
+// ============================================================
+//  NPCs — WORLDBUILDING LIVES HERE
+//  Each NPC has a look, a behavior and dialogue.
+//  dialogue: list of conversations. 1st talk uses the 1st one,
+//  2nd talk the 2nd one... the last one repeats forever.
+//
+//  behavior:
+//   'stand'  -> stays at a named spot (see SPOTS in the world section)
+//   'wander' -> walks around `home` within `radius`
+//   'patrol' -> walks a loop of waypoints
+//
+//  look options: skin, shirt, pants, hair, beard, hat ('cap' | 'wide' | 'hood' |
+//  'helmet' | 'chef'), hatColor, dress (true/false), apron (true/false), scale
+// ============================================================
+const NPCS = [
+  {
+    name: 'Bram', role: 'Gate Guard', behavior: 'stand', spot: 'gate',
+    look: { skin: 0xe0ac69, shirt: 0x7a2e2e, pants: 0x3a3a3a, hat: 'helmet', beard: 0x6b4a2b },
+    dialogue: [
+      ['Halt! ...Ah, just a traveler. Welcome to Millbrook.',
+       'Mind the roads after dark. The wolves have been bolder this winter.',
+       'The market is straight ahead, in the square.'],
+      ['Keep out of trouble, traveler.'],
+    ],
+  },
+  {
+    name: 'Marta', role: 'Baker', behavior: 'stand', spot: 'bread',
+    look: { skin: 0xf1c27d, shirt: 0xb5654a, hair: 0x8a5a2b, hat: 'chef', dress: true, apron: true },
+    dialogue: [
+      ['Fresh bread! Still warm from the oven!',
+       "You're new here, aren't you? Everyone ends up at my stall eventually."],
+      ['Come back at dawn. That is when the honey loaves come out.'],
+    ],
+  },
+  {
+    name: 'Old Tom', role: 'Fruit Seller', behavior: 'stand', spot: 'fruit',
+    look: { skin: 0xd9a066, shirt: 0x5b7a3a, pants: 0x4a3a2a, hair: 0xcfcfcf, beard: 0xdedede, hat: 'cap', hatColor: 0x6b4a2b },
+    dialogue: [
+      ['Apples, pears, plums! Best in the valley.',
+       'Harvest was odd this year, though...',
+       'The orchard by the old standing stones bloomed twice. In autumn.'],
+      ["Twice! I'm telling you. Nobody listens to old Tom."],
+    ],
+  },
+  {
+    name: 'Nell', role: 'Fishmonger', behavior: 'stand', spot: 'fish',
+    look: { skin: 0xc68642, shirt: 0x4a6a7a, hair: 0x2a1a10, dress: true, apron: true },
+    dialogue: [
+      ['Caught this morning in the river. Well... most of it.',
+       "Don't ask about the one with too many eyes. I threw it back."],
+    ],
+  },
+  {
+    name: 'Osric', role: 'Cloth Merchant', behavior: 'stand', spot: 'cloth',
+    look: { skin: 0xf1c27d, shirt: 0x7a3a7a, pants: 0x2a2a2a, hair: 0x1a1a1a, hat: 'cap', hatColor: 0x7a3a7a },
+    dialogue: [
+      ['Fine wool from the hill farms, dyed in every color you can imagine.',
+       'Except blue. Nobody in Millbrook wears blue. Old superstition.',
+       "...You're wearing blue. Interesting."],
+      ['If anyone asks, you did not buy that tunic here.'],
+    ],
+  },
+  {
+    name: 'Wren', role: 'Herbalist', behavior: 'stand', spot: 'herbs',
+    look: { skin: 0xe8c39e, shirt: 0x3a4a2a, hair: 0x9a3a1a, hat: 'wide', hatColor: 0x2a2a3a, dress: true },
+    dialogue: [
+      ['Herbs for fevers, salves for burns, tea for a broken heart.',
+       'And for the right price... something a little stronger.',
+       "Don't tell Brother Aldric."],
+      ['Come back when you have coin. Or a secret. I accept both.'],
+    ],
+  },
+  {
+    name: 'Gerrit', role: 'Blacksmith', behavior: 'stand', spot: 'forge',
+    look: { skin: 0xc68642, shirt: 0x5a4a3a, pants: 0x2a2a2a, beard: 0x3a2a1a, apron: true },
+    dialogue: [
+      ['Need a blade sharpened? A horseshoe? A hinge?',
+       "I don't make magic swords, before you ask. Just good ones."],
+      ['The forge never sleeps. Neither do I, apparently.'],
+    ],
+  },
+  {
+    name: 'Hilda', role: 'Innkeeper', behavior: 'stand', spot: 'tavern',
+    look: { skin: 0xf1c27d, shirt: 0x8a3b2e, hair: 0xd9b36a, dress: true, apron: true },
+    dialogue: [
+      ['Welcome to the Sleepy Boar! Best ale in Millbrook.',
+       "Only ale in Millbrook, if I'm honest."],
+      ['Rooms are two coppers a night. Mind the third step, it squeaks.'],
+    ],
+  },
+  {
+    name: 'Brother Aldric', role: 'Priest', behavior: 'stand', spot: 'chapel',
+    look: { skin: 0xe0ac69, shirt: 0xd8d0c0, pants: 0xd8d0c0, hat: 'hood', hatColor: 0xb8ad98, dress: true },
+    dialogue: [
+      ['Peace be with you, traveler.',
+       'The Light watches over Millbrook... though lately the nights feel longer.'],
+      ['May the Light guide your steps.'],
+    ],
+  },
+  {
+    name: 'Granny Agna', role: 'Village Elder', behavior: 'stand', spot: 'well',
+    look: { skin: 0xe8c39e, shirt: 0x6a5a7a, hair: 0xeeeeee, hat: 'hood', hatColor: 0x4a3a5a, dress: true, scale: 0.9 },
+    dialogue: [
+      ['Come here, child. Let an old woman tell you something.',
+       'When I was a girl, the water in this well glowed on midsummer night.',
+       'Nobody believes me anymore. But I saw it. I saw it.'],
+      ['Midsummer, child. Remember that.'],
+    ],
+  },
+  {
+    name: 'Captain Joss', role: 'Village Guard', behavior: 'patrol', route: 'plazaRing', speed: 1.6,
+    look: { skin: 0xc68642, shirt: 0x7a2e2e, pants: 0x3a3a3a, hat: 'helmet' },
+    dialogue: [
+      ['Just making my rounds.', 'Quiet village. Too quiet, some days.'],
+    ],
+  },
+  {
+    name: 'Pip', role: 'Kid', behavior: 'wander', home: [0, 0], radius: 10, speed: 3,
+    look: { skin: 0xf1c27d, shirt: 0xd8a03a, pants: 0x4a3a2a, hair: 0xb5651d, scale: 0.65 },
+    dialogue: [
+      ['Wanna play tag? You\'re it!', '...You\'re really slow.'],
+      ['Granny Agna says the well glows. I stayed up all night once. It didn\'t.'],
+    ],
+  },
+  {
+    name: 'Lise', role: 'Villager', behavior: 'wander', home: [0, 0], radius: 10,
+    look: { skin: 0xe8c39e, shirt: 0x8aa04a, hair: 0x3a2a1a, dress: true },
+    dialogue: [['Lovely day for the market, isn\'t it?']],
+  },
+  {
+    name: 'Finn', role: 'Bard', behavior: 'wander', home: [0, 0], radius: 10, speed: 1.2,
+    look: { skin: 0xf1c27d, shirt: 0xa03a3a, pants: 0xd8a03a, hair: 0xd9b36a, hat: 'cap', hatColor: 0x2a6a4a },
+    dialogue: [
+      ['Shall I sing you a ballad? The Lay of the Twice-Blooming Orchard?', 'No? Your loss.'],
+    ],
+  },
+  {
+    name: 'Bert', role: 'Villager', behavior: 'wander', home: [30, 0], radius: 6, speed: 2,
+    look: { skin: 0xd9a066, shirt: 0x6a6a5a, pants: 0x3a3a3a, hair: 0x2a1a10, beard: 0x2a1a10 },
+    dialogue: [['Can\'t stop, I\'m late for... something. I\'ll remember on the way.']],
+  },
+  {
+    name: 'Wim', role: 'Farmer', behavior: 'wander', home: [-17, 17], radius: 2.5, speed: 1.2,
+    look: { skin: 0xc68642, shirt: 0x9a8a5a, pants: 0x5a4a3a, hat: 'wide', hatColor: 0xd9c27a },
+    dialogue: [
+      ['Hay won\'t stack itself.', 'Have you seen my goat? Brown, one horn, terrible temper.'],
+      ['Still no goat. If you find her, don\'t look her in the eye.'],
+    ],
+  },
+];
+
+// ============================================================
+//  SCENE, RENDERER, LIGHTS
+// ============================================================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const skyColor = 0xa8d8ff;
+scene.background = new THREE.Color(skyColor);
+scene.fog = new THREE.Fog(skyColor, 60, 170);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
+
+scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x5a7a3a, 0.9));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 100 });
+scene.add(sun, sun.target);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ============================================================
+//  HELPERS
+// ============================================================
+// Flat-shaded material for a low-poly look (cached by color)
+const matCache = new Map();
+function mat(color, emissive = 0) {
+  const key = color + ':' + emissive;
+  if (!matCache.has(key)) {
+    matCache.set(key, new THREE.MeshStandardMaterial({
+      color, flatShading: true, roughness: 0.9,
+      emissive, emissiveIntensity: emissive ? 1 : 0,
+    }));
+  }
+  return matCache.get(key);
+}
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
+
+// Adds a mesh to a parent (scene or group)
+function add(parent, geo, color, x, y, z, emissive = 0) {
+  const m = new THREE.Mesh(geo, mat(color, emissive));
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// Seeded random, so the village looks the same every time
+let seed = 7;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+
+// Everything that blocks characters is an axis-aligned box (AABB) in this list
+const colliders = [];
+function addCollider(mesh) {
+  mesh.updateWorldMatrix(true, false);
+  colliders.push(new THREE.Box3().setFromObject(mesh));
+}
+// Meshes that push the camera closer so walls don't block the view
+const camBlockers = [];
+
+// Named places where 'stand' NPCs live: { x, z, rot }
+const SPOTS = {};
+function spotFrom(group, lx, lz, lrot = 0) {
+  group.updateMatrixWorld(true);
+  const p = group.localToWorld(new THREE.Vector3(lx, 0, lz));
+  return { x: p.x, z: p.z, rot: group.rotation.y + lrot };
+}
+
+// Triangular prism (for roofs). Slopes along X, gables face ±Z
+function prismGeo(w, h, d) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
+  geo.translate(0, 0, -d / 2);
+  return geo;
+}
+
+// Wooden sign with text drawn on a canvas
+function makeSign(text, w, h) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = Math.round(512 * h / w);
+  const g = c.getContext('2d');
+  g.fillStyle = '#5a3d26'; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#3a2616'; g.lineWidth = 12; g.strokeRect(6, 6, c.width - 12, c.height - 12);
+  g.fillStyle = '#f3e2b3'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `bold ${Math.floor(c.height * 0.45)}px Georgia, serif`;
+  g.fillText(text, c.width / 2, c.height / 2 + 4);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+  const wood = mat(0x5a3d26);
+  const m = new THREE.Mesh(box(w, h, 0.08), [wood, wood, wood, wood, face, face]);
+  m.castShadow = true;
+  return m;
+}
+
+// Rotate an object's Y toward an angle along the shortest path
+function turnToward(obj, angle, t) {
+  let diff = angle - obj.rotation.y;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  obj.rotation.y += diff * Math.min(1, t);
+}
+
+// ============================================================
+//  WORLD: GROUND, PLAZA, ROADS
+// ============================================================
+const PLAZA_RADIUS = 13;
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x7cb35a));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const plaza = new THREE.Mesh(new THREE.CircleGeometry(PLAZA_RADIUS, 40), mat(0xb8ab94));
+plaza.rotation.x = -Math.PI / 2;
+plaza.position.y = 0.03;
+plaza.receiveShadow = true;
+scene.add(plaza);
+
+// 4 dirt roads leaving the plaza: north, south, east, west
+const ROADS = [[0, -1], [0, 1], [1, 0], [-1, 0]];
+for (const [dx, dz] of ROADS) {
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(4, 60), mat(0xa58a62));
+  road.rotation.x = -Math.PI / 2;
+  road.rotation.z = Math.atan2(dx, dz);
+  road.position.set(dx * 30, 0.02, dz * 30);
+  road.receiveShadow = true;
+  scene.add(road);
+}
+
+// ============================================================
+//  BUILDINGS
+// ============================================================
+const WALL_COLORS = [0xefe6d2, 0xe8d9b5, 0xd9c7a3, 0xf2efe6, 0xe6d0b0];
+const ROOF_COLORS = [0x8a3b2e, 0x6e4b3a, 0xb59a5a, 0x55606e, 0x7a4a2e];
+const SHUTTER_COLORS = [0x4a7a4a, 0x8a3b2e, 0x3b5a8a, 0x6b4a2b];
+const BEAM = 0x5a3d26, GLASS = 0x2f3e52, DOOR = 0x6b4226, STONE = 0x8a8580, WOOD = 0x8b5a2b;
+
+// Timber-frame house. `facing` = direction the front door looks at ([x, z])
+function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimney = true }) {
+  const g = new THREE.Group();
+  const walls = add(g, box(w, h, d), wall, 0, h / 2, 0);
+
+  // timber beams: corners + horizontal bands
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, box(0.2, h, 0.2), BEAM, sx * w / 2, h / 2, sz * d / 2);
+  add(g, box(w + 0.06, 0.16, d + 0.06), BEAM, 0, h - 0.08, 0);
+  add(g, box(w + 0.06, 0.16, d + 0.06), BEAM, 0, twoStory ? h * 0.5 : 2.15, 0);
+
+  // door + windows
+  add(g, box(1, 1.8, 0.1), DOOR, 0, 0.9, d / 2 + 0.04);
+  const shutter = pick(SHUTTER_COLORS);
+  const addWindow = (wx, wy) => {
+    add(g, box(0.7, 0.7, 0.06), GLASS, wx, wy, d / 2 + 0.03);
+    add(g, box(0.28, 0.7, 0.06), shutter, wx - 0.5, wy, d / 2 + 0.04);
+    add(g, box(0.28, 0.7, 0.06), shutter, wx + 0.5, wy, d / 2 + 0.04);
+  };
+  if (w >= 4.4) { addWindow(-w * 0.3, 1.3); addWindow(w * 0.3, 1.3); }
+  if (twoStory) for (const wx of [-w / 3, 0, w / 3]) addWindow(wx, h * 0.73);
+  for (const sx of [-1, 1]) add(g, box(0.06, 0.7, 0.7), GLASS, sx * (w / 2 + 0.03), 1.3, 0);
+
+  // roof
+  const roofH = w * 0.42;
+  const roofMesh = add(g, prismGeo(w + 0.7, roofH, d + 0.6), roof, 0, h, 0);
+  if (chimney) add(g, box(0.5, 1.6, 0.5), STONE, w * 0.22, h + roofH * 0.35 + 0.8, -d * 0.2);
+
+  g.position.set(x, 0, z);
+  g.rotation.y = Math.atan2(facing[0], facing[1]);
+  scene.add(g);
+  addCollider(walls);
+  camBlockers.push(walls, roofMesh);
+  return g;
+}
+
+// Houses along the 4 roads, facing the road
+for (const [dx, dz] of ROADS) {
+  for (const dist of [20, 30, 40]) {
+    for (const side of [-1, 1]) {
+      const px = -dz * side, pz = dx * side;  // perpendicular to the road
+      makeHouse({
+        x: dx * dist + px * 7.5, z: dz * dist + pz * 7.5,
+        facing: [-px, -pz],
+        w: 4.5 + rand() * 1.5, d: 4 + rand(), h: 2.7 + rand() * 0.6,
+        wall: pick(WALL_COLORS), roof: pick(ROOF_COLORS), chimney: rand() > 0.3,
+      });
+    }
+  }
+}
+
+// --- Tavern: "The Sleepy Boar" (north-west corner) ---
+{
+  const g = makeHouse({ x: -16, z: -17, facing: [0, 1], w: 9, d: 6, h: 5, wall: 0xe8d9b5, roof: 0x6e4b3a, twoStory: true });
+  const sign = makeSign('The Sleepy Boar', 2.6, 0.6);
+  sign.position.set(0, 2.05, 3.08);
+  g.add(sign);
+  for (const [bx, bz] of [[-3.6, 3.8], [-2.9, 4.1], [3.4, 3.9]]) {
+    const barrel = add(g, cyl(0.35, 0.35, 0.9, 10), WOOD, bx, 0.45, bz);
+    addCollider(barrel);
+  }
+  SPOTS.tavern = spotFrom(g, 1.5, 3.8);
+}
+
+// --- Chapel (north-east corner) ---
+{
+  const g = makeHouse({ x: 16, z: -18, facing: [0, 1], w: 6, d: 10, h: 4.5, wall: 0xcfcac0, roof: 0x55606e, chimney: false });
+  const tower = add(g, box(2.4, 9, 2.4), 0xc4bfb4, 0, 4.5, -3.5);
+  const spire = add(g, new THREE.ConeGeometry(2.0, 3, 4), 0x55606e, 0, 10.5, -3.5);
+  spire.rotation.y = Math.PI / 4;
+  const emblem = add(g, cyl(0.35, 0.35, 0.06, 16), 0xe8c04a, 0, 2.9, 5.05, 0x5a4000);
+  emblem.rotation.x = Math.PI / 2;
+  camBlockers.push(tower);
+  SPOTS.chapel = spotFrom(g, 1.4, 5.8);
+}
+
+// --- Blacksmith's forge (south-east corner) ---
+{
+  const g = new THREE.Group();
+  const W = 6, D = 4.5, H = 3;
+  g.position.set(16, 0, 16);
+  g.rotation.y = Math.PI; // open side faces north (toward the east road)
+  scene.add(g);
+
+  const posts = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) posts.push(add(g, box(0.25, H, 0.25), BEAM, sx * W / 2, H / 2, sz * D / 2));
+  const roof = add(g, box(W + 0.6, 0.15, D + 0.8), 0x6e4b3a, 0, H + 0.2, 0);
+  roof.rotation.x = 0.12;
+  const backWall = add(g, box(W, H, 0.2), STONE, 0, H / 2, -D / 2);
+  const forge = add(g, box(1.6, 1.0, 1.4), STONE, -1.6, 0.5, -1.3);
+  add(g, box(1.2, 0.05, 1.0), 0xff6a1a, -1.6, 1.02, -1.3, 0xff4a00); // embers
+  add(g, box(0.8, 3.2, 0.8), STONE, -1.6, 2.6, -1.7);                // chimney
+  add(g, box(0.4, 0.5, 0.4), 0x3a3a3a, 0.6, 0.25, 0.3);              // anvil base
+  const anvil = add(g, box(0.8, 0.2, 0.35), 0x4a4a4a, 0.6, 0.6, 0.3);
+  const barrel = add(g, cyl(0.4, 0.4, 0.9, 10), WOOD, 2.3, 0.45, -1.4);
+  const glow = new THREE.PointLight(0xff7a2a, 6, 10, 1.5);
+  glow.position.set(-1.6, 1.6, -0.8);
+  g.add(glow);
+
+  for (const m of [...posts, backWall, forge, anvil, barrel]) addCollider(m);
+  camBlockers.push(roof, backWall);
+  SPOTS.forge = spotFrom(g, 0.6, -0.5);
+}
+
+// --- Farm with fence and haystacks (south-west corner) ---
+function fenceLine(x1, z1, x2, z2) {
+  const len = Math.hypot(x2 - x1, z2 - z1);
+  const alongX = Math.abs(x2 - x1) > Math.abs(z2 - z1);
+  const n = Math.max(1, Math.round(len / 1.5));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    add(scene, box(0.15, 1.1, 0.15), BEAM, x1 + (x2 - x1) * t, 0.55, z1 + (z2 - z1) * t);
+  }
+  const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+  for (const y of [0.45, 0.85]) {
+    add(scene, alongX ? box(len, 0.1, 0.08) : box(0.08, 0.1, len), WOOD, cx, y, cz);
+  }
+  const hit = new THREE.Mesh(alongX ? box(len, 1.1, 0.25) : box(0.25, 1.1, len));
+  hit.position.set(cx, 0.55, cz);
+  addCollider(hit); // invisible collision box
+}
+{
+  const [fx, fz, s] = [-17, 17, 4];
+  fenceLine(fx - s, fz - s, fx + s, fz - s);
+  fenceLine(fx - s, fz + s, fx + s, fz + s);
+  fenceLine(fx - s, fz - s, fx - s, fz + s);
+  fenceLine(fx + s, fz - s, fx + s, fz - 1);   // gap in the east side = entrance
+  fenceLine(fx + s, fz + 1, fx + s, fz + s);
+  for (const [hx, hz] of [[-19.5, 14.5], [-18.6, 19.6], [-14.8, 14.8]]) {
+    const hay = add(scene, cyl(0.7, 0.8, 1.1, 10), 0xd9c27a, hx, 0.55, hz);
+    addCollider(hay);
+  }
+}
+
+// --- Village gate on the south road ---
+{
+  for (const sx of [-1, 1]) {
+    const post = add(scene, box(0.4, 4.5, 0.4), BEAM, sx * 3.2, 2.25, 48);
+    addCollider(post);
+  }
+  add(scene, box(7.2, 0.35, 0.45), BEAM, 0, 4.4, 48);
+  const sign = makeSign('Millbrook', 2.6, 0.7);
+  sign.position.set(0, 3.7, 48);
+  scene.add(sign);
+  SPOTS.gate = { x: 4.4, z: 47, rot: 0 };
+}
+
+// ============================================================
+//  PLAZA: WELL, MARKET STALLS, LAMPS
+// ============================================================
+// Well in the center
+{
+  const ring = add(scene, cyl(1.2, 1.25, 0.9, 12), STONE, 0, 0.45, 0);
+  add(scene, cyl(1.0, 1.0, 0.04, 12), 0x2a4a6a, 0, 0.88, 0);
+  for (const sx of [-1, 1]) add(scene, box(0.15, 2.2, 0.15), BEAM, sx * 1.1, 1.1, 0);
+  add(scene, box(0.08, 0.08, 2.4), BEAM, 0, 1.7, 0).rotation.y = Math.PI / 2;
+  add(scene, prismGeo(1.3, 0.8, 2.8), 0x8a3b2e, 0, 2.2, 0).rotation.y = Math.PI / 2;
+  addCollider(ring);
+  SPOTS.well = { x: 0, z: 2.3, rot: 0 };
+}
+
+// What each stall sells: returns [geometry, color, emissive]
+function goodsFor(type) {
+  switch (type) {
+    case 'bread': return () => [new THREE.SphereGeometry(0.16, 6, 4).scale(1.5, 0.8, 1), 0xc8873f, 0];
+    case 'fruit': return () => [new THREE.SphereGeometry(0.12, 6, 4), pick([0xc0392b, 0x8fbf3a, 0xe8c04a]), 0];
+    case 'fish':  return () => [box(0.45, 0.1, 0.15), 0x9fb3c0, 0];
+    case 'cloth': return () => [box(0.4, 0.12, 0.3), pick([0x7a3a7a, 0xb5654a, 0x8aa04a, 0xd8a03a]), 0];
+    case 'herbs': return () => {
+      const c = pick([0x8a3ac0, 0x3ac08a, 0xc03a6a]);
+      return [cyl(0.06, 0.09, 0.3, 6), c, c]; // glowing potion bottles
+    };
+  }
+}
+
+// Market stall that faces the plaza center. The merchant stands behind it.
+function makeStall(name, x, z, canopyColor, goods) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = Math.atan2(-x, -z);
+  scene.add(g);
+
+  const table = add(g, box(2.4, 0.9, 1), WOOD, 0, 0.45, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, box(0.12, 2.3, 0.12), BEAM, sx * 1.15, 1.15, sz * 0.45);
+  const canopy = new THREE.Group();
+  canopy.position.set(0, 2.3, 0);
+  canopy.rotation.x = 0.18;
+  g.add(canopy);
+  for (let i = 0; i < 4; i++) add(canopy, box(0.7, 0.08, 1.7), i % 2 ? 0xf2ead8 : canopyColor, -1.05 + i * 0.7, 0, 0);
+
+  const make = goodsFor(goods);
+  for (let i = 0; i < 8; i++) {
+    const [geo, color, emissive] = make();
+    const item = add(g, geo, color, -0.9 + (i % 4) * 0.6, 0.98 + (goods === 'herbs' ? 0.08 : 0), i < 4 ? 0.2 : -0.2, emissive);
+    item.rotation.y = rand() * Math.PI;
+  }
+  const crate = add(g, box(0.7, 0.7, 0.7), 0xa57c4b, 1.7, 0.35, -0.3);
+
+  addCollider(table);
+  addCollider(crate);
+  SPOTS[name] = spotFrom(g, 0, -1.0);
+}
+makeStall('bread', -5.6,  5.6, 0xc0392b, 'bread');
+makeStall('fruit',  5.6,  5.6, 0x2e7d32, 'fruit');
+makeStall('fish',   5.6, -5.6, 0x2e5d8a, 'fish');
+makeStall('cloth', -5.6, -5.6, 0x7a3a7a, 'cloth');
+makeStall('herbs', -14.5, 4.5, 0x2a2a3a, 'herbs'); // a bit off the square... on purpose
+
+// Lamp posts around the plaza
+for (let i = 0; i < 8; i++) {
+  const a = (i + 0.5) * Math.PI / 4, r = PLAZA_RADIUS - 0.8;
+  const x = Math.sin(a) * r, z = Math.cos(a) * r;
+  const pole = add(scene, box(0.15, 3, 0.15), 0x2a2a2a, x, 1.5, z);
+  add(scene, box(0.32, 0.4, 0.32), 0xffd27a, x, 3.1, z, 0xffb340);
+  add(scene, box(0.45, 0.08, 0.45), 0x2a2a2a, x, 3.34, z);
+  addCollider(pole);
+}
+
+// Crates and barrels scattered around
+for (const [x, z] of [[9.5, 2.8], [10.1, 3.6], [-9.8, -3], [3.2, -10.5], [-23, 2.8], [24, -3]]) {
+  addCollider(rand() > 0.5
+    ? add(scene, box(0.7, 0.7, 0.7), 0xa57c4b, x, 0.35, z)
+    : add(scene, cyl(0.35, 0.35, 0.9, 10), WOOD, x, 0.45, z));
+}
+
+// ============================================================
+//  TREES around the village (the trunk has collision)
+// ============================================================
+function tree(x, z) {
+  const s = 0.8 + rand() * 0.8;
+  const trunk = add(scene, box(0.5 * s, 1.6 * s, 0.5 * s), 0x6b4a2b, x, 0.8 * s, z);
+  addCollider(trunk);
+  add(scene, new THREE.ConeGeometry(1.6 * s, 3.2 * s, 7), pick([0x3f8f4a, 0x357a3f, 0x4a9a4a]), x, 3.1 * s, z);
+}
+for (let placed = 0, tries = 0; placed < 110 && tries < 2000; tries++) {
+  const a = rand() * Math.PI * 2, r = 26 + rand() * 70;
+  const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  const offRoad = Math.abs(x) > 4 && Math.abs(z) > 4;
+  const outsideVillage = r > 52 || (Math.abs(x) > 12 && Math.abs(z) > 12 && r > 31);
+  if (offRoad && outsideVillage && !(x > -23 && x < -11 && z > 11 && z < 23)) { tree(x, z); placed++; }
+}
+
+// ============================================================
+//  CHARACTERS (player and NPCs share the same body builder)
+//  Feet are at y = 0 of the root; the character faces +Z
+// ============================================================
+function createHumanoid(look = {}) {
+  const L = { skin: 0xf1c27d, shirt: 0x3b6fd8, pants: 0x2d2d3a, shoes: 0x3a2a1c, scale: 1, ...look };
+  const root = new THREE.Group();
+  const body = new THREE.Group(); // separate so we can squash/stretch without touching physics
+  root.add(body);
+
+  // Limbs: the pivot sits at the joint (shoulder/hip) so rotation looks natural
+  const limb = (color, x, y, len, thick, endColor, endLen) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, 0);
+    body.add(pivot);
+    add(pivot, box(thick, len, thick), color, 0, -len / 2, 0);
+    add(pivot, box(thick + 0.02, endLen, thick + 0.04), endColor, 0, -len - endLen / 2, 0.02);
+    return pivot;
+  };
+
+  add(body, box(0.6, 0.7, 0.35), L.shirt, 0, 1.15, 0);           // torso
+  add(body, box(0.62, 0.08, 0.37), 0x3a2a1c, 0, 0.84, 0);        // belt
+  if (L.apron) add(body, box(0.5, 0.72, 0.04), 0xf0ece0, 0, 0.95, 0.19);
+  if (L.dress) add(body, cyl(0.3, 0.45, 0.65, 8), L.shirt, 0, 0.55, 0);
+
+  const head = add(body, box(0.45, 0.45, 0.45), L.skin, 0, 1.75, 0);
+  add(head, box(0.08, 0.1, 0.02), 0x222222, -0.1, 0.03, 0.23);   // eyes (show the front)
+  add(head, box(0.08, 0.1, 0.02), 0x222222,  0.1, 0.03, 0.23);
+  if (L.hair) {
+    add(head, box(0.49, 0.12, 0.49), L.hair, 0, 0.26, 0);
+    add(head, box(0.49, 0.35, 0.1), L.hair, 0, 0.06, -0.2);
+  }
+  if (L.beard) add(head, box(0.4, 0.2, 0.08), L.beard, 0, -0.15, 0.23);
+  const hc = L.hatColor ?? 0x6b4a2b;
+  switch (L.hat) {
+    case 'cap':    add(head, box(0.5, 0.12, 0.5), hc, 0, 0.28, 0); add(head, box(0.5, 0.04, 0.2), hc, 0, 0.24, 0.3); break;
+    case 'wide':   add(head, cyl(0.5, 0.5, 0.04, 12), hc, 0, 0.25, 0); add(head, new THREE.ConeGeometry(0.25, 0.5, 8), hc, 0, 0.5, 0); break;
+    case 'hood':   add(head, box(0.53, 0.53, 0.5), hc, 0, 0.04, -0.1); break;
+    case 'helmet': add(head, box(0.5, 0.22, 0.5), 0x9aa0a6, 0, 0.17, 0); add(head, box(0.06, 0.2, 0.04), 0x9aa0a6, 0, 0, 0.25); break;
+    case 'chef':   add(head, cyl(0.2, 0.2, 0.3, 10), 0xffffff, 0, 0.38, 0); add(head, cyl(0.27, 0.2, 0.14, 10), 0xffffff, 0, 0.58, 0); break;
+  }
+
+  const armL = limb(L.shirt, -0.4, 1.45, 0.53, 0.18, L.skin, 0.12);
+  const armR = limb(L.shirt,  0.4, 1.45, 0.53, 0.18, L.skin, 0.12);
+  const legL = limb(L.pants, -0.15, 0.8, 0.68, 0.22, L.shoes, 0.12);
+  const legR = limb(L.pants,  0.15, 0.8, 0.68, 0.22, L.shoes, 0.12);
+
+  root.scale.setScalar(L.scale);
+  scene.add(root);
+  return { root, body, head, armL, armR, legL, legR, scale: L.scale };
+}
+
+function makeCharacter(look, x, z, rot = 0) {
+  const rig = createHumanoid(look);
+  rig.root.rotation.y = rot;
+  return {
+    rig, pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(),
+    radius: 0.35 * rig.scale, height: 1.9 * rig.scale,
+    grounded: true, blocked: false, walkPhase: 0, squash: 0, seed: Math.random() * 100,
+  };
+}
+
+// Procedural animation: walk cycle, idle breathing, jump pose, squash & stretch
+function animateRig(c, dt, time) {
+  const r = c.rig, speed = Math.hypot(c.vel.x, c.vel.z), t = Math.min(1, dt * 10);
+  const approach = (obj, prop, target) => { obj[prop] += (target - obj[prop]) * t; };
+  if (c.grounded) {
+    if (speed > 0.2) {
+      c.walkPhase += (speed * 1.8 + 3) * dt;
+      const amp = Math.min(0.9, speed * 0.2 + 0.25), s = Math.sin(c.walkPhase);
+      r.legL.rotation.x = s * amp;
+      r.legR.rotation.x = -s * amp;
+      r.armL.rotation.x = -s * amp * 0.8;
+      r.armR.rotation.x = s * amp * 0.8;
+      r.body.position.y = Math.abs(Math.cos(c.walkPhase)) * 0.06 * amp;
+    } else {
+      for (const limb of [r.legL, r.legR, r.armL, r.armR]) approach(limb.rotation, 'x', 0);
+      r.body.position.y = Math.sin(time * 2 + c.seed) * 0.012; // breathing
+    }
+    approach(r.armL.rotation, 'z', 0);
+    approach(r.armR.rotation, 'z', 0);
+  } else {
+    approach(r.legL.rotation, 'x', -0.5);
+    approach(r.legR.rotation, 'x', 0.3);
+    approach(r.armL.rotation, 'x', -0.3);
+    approach(r.armR.rotation, 'x', -0.3);
+    approach(r.armL.rotation, 'z', -0.6);
+    approach(r.armR.rotation, 'z', 0.6);
+    r.body.position.y = 0;
+  }
+  c.squash *= Math.exp(-dt * 10);
+  r.body.scale.set(1 + c.squash * 0.5, 1 - c.squash, 1 + c.squash * 0.5);
+}
+
+// ============================================================
+//  COLLISION (resolves one axis at a time: X, then Z, then Y)
+// ============================================================
+function overlaps(c, b) {
+  const e = 1e-4, r = c.radius, p = c.pos;
+  return p.x - r < b.max.x - e && p.x + r > b.min.x + e &&
+         p.y < b.max.y - e && p.y + c.height > b.min.y + e &&
+         p.z - r < b.max.z - e && p.z + r > b.min.z + e;
+}
+
+function moveAxis(c, axis, delta) {
+  if (delta === 0) return;
+  c.pos[axis] += delta;
+  for (const b of colliders) {
+    if (!overlaps(c, b)) continue;
+    if (axis === 'y') {
+      if (delta < 0) { c.pos.y = b.max.y; c.grounded = true; }  // landed on top
+      else           { c.pos.y = b.min.y - c.height; }          // hit the ceiling
+      c.vel.y = 0;
+    } else {
+      c.pos[axis] = delta > 0 ? b.min[axis] - c.radius : b.max[axis] + c.radius;
+      c.vel[axis] = 0;
+      c.blocked = true;
+    }
+  }
+}
+
+function pointBlocked(x, z, margin) {
+  return colliders.some(b => b.min.y < 1.5 &&
+    x > b.min.x - margin && x < b.max.x + margin && z > b.min.z - margin && z < b.max.z + margin);
+}
+
+// ============================================================
+//  SPAWN PLAYER AND NPCs
+// ============================================================
+const player = makeCharacter({ shirt: 0x3b6fd8, hair: 0x5a3a1a }, 0, 56, Math.PI);
+player.radius = CFG.radius;
+player.height = CFG.height;
+let timeSinceGrounded = 0, timeSinceJumpPressed = 99;
+
+const ROUTES = {
+  plazaRing: Array.from({ length: 8 }, (_, i) => {
+    const a = i * Math.PI / 4;
+    return { x: Math.sin(a) * 11, z: Math.cos(a) * 11 };
+  }),
+};
+
+const labelsEl = document.getElementById('labels');
+const npcs = NPCS.map((def) => {
+  let x, z, rot = Math.random() * Math.PI * 2;
+  if (def.behavior === 'stand') ({ x, z, rot } = SPOTS[def.spot]);
+  else if (def.behavior === 'patrol') ({ x, z } = ROUTES[def.route][0]);
+  else [x, z] = def.home;
+
+  const n = makeCharacter(def.look, x, z, rot);
+  Object.assign(n, { def, homeRot: rot, target: null, wait: Math.random() * 3, blockedTime: 0, routeIndex: 0, talkCount: 0 });
+  n.rig.root.position.copy(n.pos);
+
+  n.label = document.createElement('div');
+  n.label.innerHTML = `${def.name}<small>${def.role}</small>`;
+  labelsEl.appendChild(n.label);
+  return n;
+});
+
+// ============================================================
+//  NPC AI
+// ============================================================
+function pickTarget(n) {
+  const d = n.def;
+  if (d.behavior === 'patrol') {
+    const route = ROUTES[d.route];
+    n.routeIndex = (n.routeIndex + 1) % route.length;
+    n.target = route[n.routeIndex];
+    return;
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * d.radius;
+    const x = d.home[0] + Math.cos(a) * r, z = d.home[1] + Math.sin(a) * r;
+    if (!pointBlocked(x, z, 0.7)) { n.target = { x, z }; return; }
+  }
+  n.wait = 1; // couldn't find a free spot, try again later
+}
+
+function updateNPC(n, dt, time) {
+  const d = n.def;
+  const talking = dialogue.npc === n;
+  const toPX = player.pos.x - n.pos.x, toPZ = player.pos.z - n.pos.z;
+  const playerDist = Math.hypot(toPX, toPZ);
+  let dirX = 0, dirZ = 0, face = null;
+
+  if (talking) face = Math.atan2(toPX, toPZ);
+  else if (d.behavior === 'stand') face = n.homeRot;
+  else if (n.wait > 0) n.wait -= dt;
+  else {
+    if (!n.target) pickTarget(n);
+    if (n.target) {
+      const tx = n.target.x - n.pos.x, tz = n.target.z - n.pos.z, dist = Math.hypot(tx, tz);
+      if (dist < 0.3) {
+        n.target = null;
+        n.wait = d.behavior === 'patrol' ? 1 + Math.random() * 2 : 2 + Math.random() * 5;
+      } else if (playerDist > 1.4) { // politely stop if the player is in the way
+        dirX = tx / dist; dirZ = tz / dist;
+      }
+    }
+  }
+
+  const speed = d.speed ?? 1.4, k = 1 - Math.exp(-8 * dt);
+  n.vel.x += (dirX * speed - n.vel.x) * k;
+  n.vel.z += (dirZ * speed - n.vel.z) * k;
+  n.blocked = false;
+  moveAxis(n, 'x', n.vel.x * dt);
+  moveAxis(n, 'z', n.vel.z * dt);
+
+  // stuck against a wall for a bit? pick somewhere else
+  if (n.blocked && n.target) {
+    n.blockedTime += dt;
+    if (n.blockedTime > 0.5) { n.target = null; n.wait = 0.5; n.blockedTime = 0; }
+  } else n.blockedTime = 0;
+
+  if (face === null && Math.hypot(n.vel.x, n.vel.z) > 0.3) face = Math.atan2(n.vel.x, n.vel.z);
+  if (face !== null) turnToward(n.rig.root, face, dt * 6);
+
+  // standing NPCs look around a little
+  const headTarget = (!talking && d.behavior === 'stand') ? Math.sin(time * 0.4 + n.seed) * 0.5 : 0;
+  n.rig.head.rotation.y += (headTarget - n.rig.head.rotation.y) * Math.min(1, dt * 3);
+
+  n.rig.root.position.copy(n.pos);
+  animateRig(n, dt, time);
+}
+
+// ============================================================
+//  DIALOGUE
+// ============================================================
+const dlgEl = document.getElementById('dialogue');
+const dlgName = document.getElementById('dlg-name');
+const dlgText = document.getElementById('dlg-text');
+const dlgHint = document.getElementById('dlg-hint');
+const promptEl = document.getElementById('prompt');
+const dialogue = { npc: null, lines: [], index: 0, shown: 0 };
+
+function startDialogue(n) {
+  const convs = n.def.dialogue;
+  dialogue.npc = n;
+  dialogue.lines = convs[Math.min(n.talkCount, convs.length - 1)];
+  dialogue.index = 0;
+  dialogue.shown = 0;
+  n.talkCount++;
+  n.target = null;
+  dlgName.innerHTML = `${n.def.name} <span>· ${n.def.role}</span>`;
+  dlgEl.style.display = 'block';
+  // the player turns to face the NPC
+  player.rig.root.rotation.y = Math.atan2(n.pos.x - player.pos.x, n.pos.z - player.pos.z);
+}
+
+function advanceDialogue() {
+  const line = dialogue.lines[dialogue.index];
+  if (dialogue.shown < line.length) { dialogue.shown = line.length; return; } // skip typing
+  dialogue.index++;
+  dialogue.shown = 0;
+  if (dialogue.index >= dialogue.lines.length) {
+    dialogue.npc.wait = 1;
+    dialogue.npc = null;
+    dlgEl.style.display = 'none';
+  }
+}
+
+function updateDialogue(dt) {
+  if (!dialogue.npc) return;
+  const line = dialogue.lines[dialogue.index];
+  dialogue.shown = Math.min(line.length, dialogue.shown + dt * CFG.textSpeed);
+  dlgText.textContent = line.slice(0, Math.floor(dialogue.shown));
+  dlgHint.textContent = dialogue.shown < line.length ? '[E] skip'
+    : dialogue.index < dialogue.lines.length - 1 ? '[E] continue' : '[E] close';
+  // walked away? end the conversation
+  if (Math.hypot(player.pos.x - dialogue.npc.pos.x, player.pos.z - dialogue.npc.pos.z) > CFG.talkRange + 2) {
+    dialogue.npc = null;
+    dlgEl.style.display = 'none';
+  }
+}
+
+function nearestNPC() {
+  let best = null, bestDist = CFG.talkRange;
+  for (const n of npcs) {
+    const d = Math.hypot(player.pos.x - n.pos.x, player.pos.z - n.pos.z);
+    if (d < bestDist) { best = n; bestDist = d; }
+  }
+  return best;
+}
+
+// ============================================================
+//  INPUT
+// ============================================================
+const keys = {};
+let nearby = null;
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space') { timeSinceJumpPressed = 0; e.preventDefault(); }
+  if (e.code === 'KeyE' && !e.repeat) {
+    if (dialogue.npc) advanceDialogue();
+    else if (nearby) startDialogue(nearby);
+  }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+let yaw = 0, pitch = 0.35, camDistance = 7, camDistCurrent = 7;
+const overlay = document.getElementById('click-overlay');
+overlay.addEventListener('click', () => renderer.domElement.requestPointerLock());
+document.addEventListener('pointerlockchange', () => {
+  overlay.style.display = document.pointerLockElement ? 'none' : 'flex';
+});
+addEventListener('mousemove', (e) => {
+  if (!document.pointerLockElement) return;
+  yaw -= e.movementX * CFG.mouseSensitivity;
+  pitch = THREE.MathUtils.clamp(pitch + e.movementY * CFG.mouseSensitivity, -0.3, 1.3);
+});
+addEventListener('wheel', (e) => {
+  camDistance = THREE.MathUtils.clamp(camDistance + e.deltaY * 0.01, 3, 15);
+});
+
+// ============================================================
+//  PLAYER UPDATE
+// ============================================================
+const moveDir = new THREE.Vector3();
+
+function updatePlayer(dt, time) {
+  const talking = !!dialogue.npc;
+
+  // --- movement direction relative to the camera ---
+  const forward = talking ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const strafe  = talking ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const sy = Math.sin(yaw), cy = Math.cos(yaw);
+  moveDir.set(-sy * forward + cy * strafe, 0, -cy * forward - sy * strafe);
+  if (moveDir.lengthSq() > 0) moveDir.normalize();
+
+  const running = keys.ShiftLeft || keys.ShiftRight;
+  const targetSpeed = running ? CFG.runSpeed : CFG.walkSpeed;
+  const k = 1 - Math.exp(-(player.grounded ? CFG.groundAccel : CFG.airAccel) * dt);
+  player.vel.x += (moveDir.x * targetSpeed - player.vel.x) * k;
+  player.vel.z += (moveDir.z * targetSpeed - player.vel.z) * k;
+
+  // --- turn the character toward the movement direction ---
+  if (moveDir.lengthSq() > 0) turnToward(player.rig.root, Math.atan2(moveDir.x, moveDir.z), dt * 12);
+
+  // --- jump (with coyote time and input buffer) ---
+  timeSinceJumpPressed += dt;
+  timeSinceGrounded = player.grounded ? 0 : timeSinceGrounded + dt;
+  if (!talking && timeSinceJumpPressed < CFG.jumpBuffer && timeSinceGrounded < CFG.coyoteTime) {
+    player.vel.y = CFG.jumpForce;
+    timeSinceJumpPressed = timeSinceGrounded = 99;
+    player.squash = -0.25; // stretch on jump
+  }
+  // shorter jump if space is released early
+  if (!keys.Space && player.vel.y > 0) player.vel.y -= CFG.gravity * dt;
+  player.vel.y -= CFG.gravity * dt;
+
+  // --- move + collide ---
+  const wasAirborne = !player.grounded, fallSpeed = player.vel.y;
+  player.grounded = false;
+  moveAxis(player, 'x', player.vel.x * dt);
+  moveAxis(player, 'z', player.vel.z * dt);
+  moveAxis(player, 'y', player.vel.y * dt);
+  if (player.pos.y <= 0) { player.pos.y = 0; player.vel.y = 0; player.grounded = true; }
+  if (player.grounded && wasAirborne && fallSpeed < -6) player.squash = Math.min(0.3, -fallSpeed * 0.02);
+
+  // --- don't walk through NPCs ---
+  for (const n of npcs) {
+    const dx = player.pos.x - n.pos.x, dz = player.pos.z - n.pos.z;
+    const min = player.radius + n.radius, dSq = dx * dx + dz * dz;
+    if (dSq < min * min && dSq > 1e-6 && player.pos.y < n.height) {
+      const d = Math.sqrt(dSq);
+      player.pos.x += dx / d * (min - d);
+      player.pos.z += dz / d * (min - d);
+    }
+  }
+
+  if (player.pos.y < -30) { player.pos.set(0, 5, 56); player.vel.set(0, 0, 0); }
+  player.rig.root.position.copy(player.pos);
+  animateRig(player, dt, time);
+}
+
+// ============================================================
+//  CAMERA (third person, pulls in when a wall is in the way)
+// ============================================================
+const camTarget = new THREE.Vector3();
+const camDir = new THREE.Vector3();
+const camRay = new THREE.Raycaster();
+
+function updateCamera(dt) {
+  camTarget.set(player.pos.x, player.pos.y + 1.5, player.pos.z);
+  const cp = Math.cos(pitch);
+  camDir.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
+
+  camRay.set(camTarget, camDir);
+  camRay.far = camDistance;
+  const hit = camRay.intersectObjects(camBlockers, false)[0];
+  const allowed = hit ? Math.max(1, hit.distance - 0.3) : camDistance;
+  camDistCurrent = allowed < camDistCurrent ? allowed : camDistCurrent + (allowed - camDistCurrent) * Math.min(1, dt * 4);
+
+  camera.position.copy(camTarget).addScaledVector(camDir, camDistCurrent);
+  camera.position.y = Math.max(0.3, camera.position.y);
+  camera.lookAt(camTarget);
+
+  // the sun follows the player so shadows are always visible nearby
+  sun.position.set(player.pos.x + 20, player.pos.y + 40, player.pos.z + 15);
+  sun.target.position.copy(player.pos);
+}
+
+// ============================================================
+//  UI: NPC NAME LABELS AND "TALK" PROMPT
+// ============================================================
+const tmp = new THREE.Vector3();
+function updateUI() {
+  for (const n of npcs) {
+    const dist = player.pos.distanceTo(n.pos);
+    tmp.set(n.pos.x, n.pos.y + n.height + 0.35, n.pos.z).project(camera);
+    if (dist > CFG.labelRange || tmp.z > 1) { n.label.style.display = 'none'; continue; }
+    const x = (tmp.x * 0.5 + 0.5) * innerWidth, y = (-tmp.y * 0.5 + 0.5) * innerHeight;
+    n.label.style.display = 'block';
+    n.label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    n.label.style.opacity = Math.min(1, (CFG.labelRange - dist) / 4);
+  }
+
+  nearby = dialogue.npc ? null : nearestNPC();
+  if (nearby) {
+    promptEl.innerHTML = `<b>[E]</b> Talk to ${nearby.def.name}`;
+    promptEl.style.display = 'block';
+  } else promptEl.style.display = 'none';
+}
+
+// ============================================================
+//  MAIN LOOP
+// ============================================================
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30); // avoid "teleporting" if the tab stalls
+  const time = clock.elapsedTime;
+  updatePlayer(dt, time);
+  for (const n of npcs) updateNPC(n, dt, time);
+  updateDialogue(dt);
+  updateCamera(dt);
+  renderer.render(scene, camera);
+  updateUI();
+});
+</script>
+</body>
+</html>
