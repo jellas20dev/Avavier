@@ -9,10 +9,11 @@ import { TAVERN } from './tavern.js';
 //  from it to a road (path + road + t = distance along the road).
 // ============================================================
 const pt = (x, z) => ({ x, z });
-// The tavern: patrons walk in the door and take a free seat (see game/tavern.js).
-// `building` + `inner` (how many path points are indoors) let people move
-// around inside without walking out to the road and back.
-const T = TAVERN, tavernDoor = [pt(T.doorIn.x, T.doorIn.z), pt(T.doorOut.x, T.doorOut.z), pt(-22, -15)];
+// The tavern: patrons walk up to the front door, go through it to the room
+// inside (a hop: the inside is somewhere else, see world/tavern.js) and take a
+// free seat. `building` + `inner` (how many path points are indoors) let
+// people move about inside without walking out to the road and back.
+const T = TAVERN, tavernDoor = [pt(T.doorIn.x, T.doorIn.z), { ...pt(T.doorOut.x, T.doorOut.z), teleport: true }, pt(-22, -15)];
 export const TAVERN_PLACE = { kind: 'seat', x: T.doorIn.x, z: T.doorIn.z, path: tavernDoor, road: 3, t: 22, building: 'tavern', inner: 1 };
 export const CHAPEL_PLACE = { kind: 'wander', x: 24, z: -11, radius: 5, path: [pt(24, -11)], road: 2, t: 24, faceTo: pt(28, -18.5) };
 export const PLAZA_PLACE  = { kind: 'wander', x: 0, z: 0, radius: 14, path: [pt(0, 12)], road: 1, t: 12 };
@@ -53,7 +54,7 @@ for (const def of NPCS) {
   const home = def.spot === 'tavern' ? TAVERN_INSIDE : def.spot === 'chapel' ? CHAPEL_INSIDE
              : def.spot === 'bank' ? BANK_INSIDE : def.spot === 'stable' ? STABLE_INSIDE : pick(HOUSES).inside;
   if (def.schedule === 'innkeeper') { // behind the bar, inside
-    const B = T.bar, end = pt(B.x + 3.7, B.z), aisle = pt(B.x + 3.7, B.z + 2.05);
+    const B = T.bar, end = pt(B.x + 4.2, B.z), aisle = pt(B.x + 4.2, B.z + 2.3);
     work = { kind: 'stand', x: B.x, z: B.z, rot: B.rot, path: [pt(B.x, B.z), end, aisle, ...tavernDoor], road: 3, t: 22, building: 'tavern', inner: 4 };
   }
   def.places = { work, home };

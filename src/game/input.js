@@ -8,6 +8,7 @@ import { choose } from './trade.js';
 import { ledgerEl, toggleLedger } from './ledger.js';
 import { myHorse, toggleHorse } from './traffic.js';
 import { goToTown, roadEnd, townChoose, travel } from './travel.js';
+import { doorNear, useDoor } from './tavern.js';
 
 // ============================================================
 //  INPUT
@@ -30,7 +31,9 @@ export let talkBtn;
 
 function interact() {
   if (travel.town) return;
+  const door = doorNear();
   if (dialogue.npc) advanceDialogue();
+  else if (door) useDoor(door);
   else if (interaction.nearby) startDialogue(interaction.nearby);
   else {
     const town = roadEnd();

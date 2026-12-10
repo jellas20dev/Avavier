@@ -13,6 +13,7 @@ import { interaction, isTouch, talkBtn } from './input.js';
 import { actors, myHorse } from './traffic.js';
 import { roadEnd, travel, travelHours } from './travel.js';
 import { inTavern } from '../world/tavern.js';
+import { doorNear } from './tavern.js';
 
 let tmp;
 let clockEl;
@@ -45,20 +46,22 @@ export function updateUI() {
     n.label.style.opacity = Math.min(1, (CFG.labelRange - dist) / 4);
   }
 
-  interaction.nearby = dialogue.npc || travel.town ? null : nearestNPC();
+  const door = dialogue.npc || travel.town ? null : doorNear();   // the tavern door comes first
+  interaction.nearby = dialogue.npc || travel.town || door ? null : nearestNPC();
   const away = !interaction.nearby && !dialogue.npc ? roadEnd() : null;
   const nearHorse = !interaction.nearby && myHorse.owned && myHorse.state === 'idle' && !player.onCart &&
                     Math.hypot(player.pos.x - myHorse.x, player.pos.z - myHorse.z) < 3.2;
   const key = (k) => isTouch ? '' : `<b>[${k}]</b> `;
   let prompt = '';
-  if (interaction.nearby) prompt = `${key('E')}Talk to ${interaction.nearby.def.name}`;
+  if (door) prompt = `${key('E')}${door === 'in' ? 'Go into the Sleepy Boar' : 'Go outside'}`;
+  else if (interaction.nearby) prompt = `${key('E')}Talk to ${interaction.nearby.def.name}`;
   else if (away) {
     const how = myHorse.state === 'ridden' ? 'horse' : 'foot';
     prompt = `${key('E')}Travel to ${TOWNS[away].name} (about ${Math.round(travelHours(away, how))} hours ${how === 'horse' ? 'in the saddle' : 'on foot'})`;
   } else if (nearHorse) prompt = `${isTouch ? '🐎 ' : '<b>[H]</b> '}Ride ${myHorse.owned.name}`;
   else if (player.onCart && !dialogue.npc) prompt = `${isTouch ? 'Jump' : '<b>[Space]</b>'} to hop off the cart`;
   if (prompt) { promptEl.innerHTML = prompt; promptEl.style.display = 'block'; } else promptEl.style.display = 'none';
-  talkBtn.classList.toggle('active', !!(interaction.nearby || dialogue.npc || away));
+  talkBtn.classList.toggle('active', !!(door || interaction.nearby || dialogue.npc || away));
 }
 
 // Runs once at startup, in order with the other modules (see main.js)

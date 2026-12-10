@@ -13,8 +13,10 @@ import { climate } from './weather.js';
 import { darkness } from './sky.js';
 import { ACCOUNTS, PLAYER_ACC, pay } from './economy.js';
 import { npcs, oneOf, player } from './npcs.js';
-import { dialogue } from './dialogue.js';
+import { dialogue, endDialogue } from './dialogue.js';
 import { passHours } from './trade.js';
+import { view } from './input.js';
+import { myHorse, toggleHorse } from './traffic.js';
 
 // ============================================================
 //  THE SLEEPY BOAR — patrons on benches, Hilda's cellar and menu, what food
@@ -290,8 +292,8 @@ function updateMusic(inside) {
   const ctx = music.ctx;
   if (!ctx || ctx.state !== 'running') return;
   const playing = finn && finn.seated && finn.seat.kind === 'stage' && dialogue.npc !== finn;
-  const dist = Math.hypot(player.pos.x - finn.pos.x, player.pos.z - finn.pos.z);
-  const vol = !playing ? 0 : inside ? 0.2 : Math.max(0, 0.07 * (1 - dist / 28));
+  const D = TAVERN.doorOut, dist = Math.hypot(player.pos.x - D.x, player.pos.z - D.z); // outside: heard through the door
+  const vol = !playing ? 0 : inside ? 0.2 : Math.max(0, 0.06 * (1 - dist / 22));
   music.out.gain.setTargetAtTime(vol, ctx.currentTime, 0.4);
   if (!playing || vol === 0) { music.on = false; return; }
   if (!music.on) { music.on = true; music.next = ctx.currentTime + 0.05; }
@@ -306,17 +308,46 @@ function updateMusic(inside) {
 }
 
 // ============================================================
-//  EVERY FRAME: show the room when you walk in, the fire, effects, music
+//  THE FRONT DOOR: E (or Talk) by the door takes you in or out. The screen
+//  fades to black while the game moves you to the room inside.
 // ============================================================
-let finn, lute, statusEl, wasInside = false, lastStatus = '';
+let fadeEl, placeEl, fading = false;
+export function doorNear() {
+  if (player.onCart || fading) return null;
+  const near = (p) => Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < 1.7;
+  return near(TAVERN.doorOut) ? 'in' : near(TAVERN.doorIn) ? 'out' : null;
+}
+export function useDoor(which) {
+  if (fading) return;
+  fading = true;
+  endDialogue();
+  if (myHorse.state === 'ridden') toggleHorse();               // the horse waits outside
+  if (myHorse.state === 'coming') myHorse.state = 'idle';
+  fadeEl.classList.add('on');
+  setTimeout(() => {
+    const to = which === 'in' ? TAVERN.arrive : TAVERN.doorOut;
+    player.pos.set(to.x, 0, to.z);
+    player.vel.set(0, 0, 0);
+    player.rig.root.rotation.y = which === 'in' ? Math.PI : 0;  // facing into the room, or away from the door
+    view.yaw = which === 'in' ? 0 : Math.PI;                    // the camera behind you
+    placeEl.textContent = which === 'in' ? 'The Sleepy Boar' : 'Millbrook';
+    fadeEl.classList.remove('on');
+    fading = false;
+  }, 350);
+}
+
+// ============================================================
+//  EVERY FRAME: the fire and the lamps, effects, music
+// ============================================================
+let finn, lute, statusEl, lastStatus = '';
 export function updateTavern(dt, time) {
   const inside = inTavern(player.pos.x, player.pos.z);
-  if (inside !== wasInside) { TAVERN.upper.setEnabled(!inside); wasInside = inside; } // cutaway: no ceiling, no roof
-  climate.indoors = inside;
+  climate.indoors = inside;                                     // no rain indoors, a closer camera
   const f = 0.85 + Math.sin(time * 9) * 0.06 + Math.sin(time * 23) * 0.04;
   const small = season() === 'summer' ? 0.6 : 1;                                       // just a cooking fire in summer
   for (const fl of TAVERN.flames) fl.scaling.set(small * f, small * (f + Math.sin(time * 13 + fl.baseScale * 5) * 0.12), small * f);
-  TAVERN.fireLight.intensity = TAVERN.fireBase * small * f * (0.6 + darkness * 0.8);
+  TAVERN.fireLight.intensity = (0.7 + small * 0.5) * f * (0.7 + darkness * 0.6);
+  TAVERN.lampLight.intensity = 0.25 + darkness * 0.65;
   updateEffects(inside);
   updateMusic(inside);
   const s = statusText();
@@ -326,6 +357,8 @@ export function updateTavern(dt, time) {
 // Runs once at startup, in order with the other modules (see main.js)
 export function init() {
   statusEl = document.getElementById('status');
+  fadeEl = document.getElementById('fade');
+  placeEl = document.getElementById('place');
   finn = npcs.find(n => n.def.schedule === 'bard');
   lute = group();
   lute.parent = finn.rig.body;

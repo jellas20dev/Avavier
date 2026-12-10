@@ -20,6 +20,7 @@ import { isTouch } from './input.js';
 import { passHours } from './trade.js';
 import { goToTown, travel } from './travel.js';
 import { hearNews, restock, serve } from './tavern.js';
+import { inTavern } from '../world/tavern.js';
 
 // ============================================================
 //  TRAFFIC — carters and riders on the four roads. Carts come from the
@@ -371,6 +372,7 @@ function dismount() {
 }
 export function toggleHorse() {
   if (!myHorse.owned || travel.town || player.onCart || dialogue.npc) return;
+  if (inTavern(player.pos.x, player.pos.z)) return;   // no horses in the tavern
   if (myHorse.state === 'ridden') dismount();
   else if (Math.hypot(player.pos.x - myHorse.x, player.pos.z - myHorse.z) < 3.2) mount();
   else myHorse.state = 'coming'; // a whistle: the horse trots over

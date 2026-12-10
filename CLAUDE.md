@@ -40,11 +40,11 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
    - `towns.js`: `MONEY_LINES`; `TOWNS` (Thornwick ao sul, Highcairn ao norte, Ironhollow a leste, Fernwatch a oeste, com notícias, mercadorias, passagem e estalagem), `HAUL` (o que os carroceiros entregam ou coletam, de quem, onde param, por estação), `HORSES` (raças à venda) e `RIDERS`.
 3. `world/` (constrói a vila ao ser importado):
    - `common.js`: `rand`, `SPOTS`, a disposição das estradas, `lanePt(road, t, o)` e `ROAD_END` (116); as estradas continuam como trilhas até t 290, com placas para cada cidade.
-   - `decor.js` (instancing, flores, placas), `ground.js` (chão, praça de raio 20, 4 estradas), `buildings.js` (`makeHouse`, só para taverna, capela e banco; chaminés). Com `hollow: true` (só a taverna) o térreo vira um cômodo de verdade, com paredes-painel, porta aberta e colisores; tudo acima do térreo vai em `g.upper` (grupo `dynamic`, fora do `mergeStatic`), que o jogo esconde quando você entra.
+   - `decor.js` (instancing, flores, placas), `ground.js` (chão, praça de raio 20, 4 estradas), `buildings.js` (`makeHouse`, só para taverna, capela e banco; chaminés). Com `ajar: <cor>` a porta fica entreaberta, com a fresta acesa por dentro (só a taverna).
    - `planner.js`: `planHome(h)` calcula cômodos e m² a partir da família (salão, despensa, quartos por idade/sexo, parlour/loft para sobra, `TRADE_ROOMS`: ala de ofício na frente ou puxado nos fundos) e decide 1 ou 2 andares (idosos sempre térreo). `describeHome` gera o texto do livro-razão.
    - `homes.js`: `buildHome` (sobrado com balanço, ala em L com vitrine, puxado, chaminé no salão, proxy invisível para a câmera).
    - `households.js` (`makeHousehold`, `HOUSES`, `HOUSEHOLDS`, `LOTS` a 45/67/89 ao longo de cada estrada, 17 do eixo), `animals.js`, `lots.js` (`buildLot`: cerca, jardim, horta, animais).
-   - `tavern.js`: `furnishTavern` monta o interior da The Sleepy Boar (balcão com barris e prateleiras, lareira com `PointLight` e a cabeça de javali, 3 mesas com bancos, mesa redonda, banquetas do balcão, escada para os quartos, lampiões, quadro de avisos) e preenche `TAVERN`: `seats` (19 lugares), `bar` (Hilda), `stage` (Finn), `stairs`, `doorIn`/`doorOut`, `standing`, `upper`, `flames`, `fireLight`. `inTavern(x, z)` diz se um ponto está dentro. Sem `rand()`.
+   - `tavern.js`: `buildTavernInterior` monta o salão da The Sleepy Boar como **uma área separada, longe do mapa, em (420, -420)** (16 × 11 m): balcão com barris e prateleiras, lareira com `PointLight` e a cabeça de javali, mesas com bancos, mesa redonda, banquetas, escada, lampiões, quadro de avisos, porta de dentro. Preenche `TAVERN`: `seats`, `bar` (Hilda), `stage` (Finn), `stairs`, `standing`, `doorIn` (porta de dentro), `arrive` (onde o jogador aparece), `doorOut` (frente da porta de fora), `flames`, `fireLight`, `lampLight`. `inTavern(x, z)` diz se um ponto está dentro. Sem `rand()`.
    - `landmarks.js` (taverna, capela, forja, fazenda, portão em z 101, banca de ervas), `plaza.js` (poço, bancas, bancos, lampiões), `trees.js`, `bank.js` (Casa de Contagem), `models.js` (`horseModel`, `animateHorse`, `cartModel`, `sitPose`), `stable.js` (estábulo e piquete, fora do portão).
    - `places.js`: `PLACES` (TAVERN, CHAPEL, PLAZA, BANK…); cada lugar sabe como chegar a uma estrada (`path`, `road`, `t`).
    - `merge.js`: chama `mergeStatic()` quando a vila está pronta.
@@ -84,7 +84,8 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
      - Efeitos no jogador (`effects`, `speedFactor`, `wobble`): bem alimentado (+10% de velocidade), aquecido, descansado (quarto), alto/bêbado (anda torto, a câmera balança), com frio (abaixo de 2 °C, fora e sem estar aquecido: −15%). Aparecem em `#status` no HUD.
      - Escolhas: o menu da Hilda (submenu via `dialogue.sub`), fofoca (`gossip`, feita do estado real: dívidas, quem é rico, idas ao banco, o que as carroças trouxeram, notícias das cidades, festival chegando, mistérios tarde da noite), rodada para a casa, quarto; com os fregueses: pagar uma bebida (e ouvir fofoca) e dados (2c); com o Finn: pedir uma música.
      - Música: Web Audio, alaúde tocado nota a nota (escala pentatônica, semente pelo título da música); só começa depois de um clique ou tecla.
-     - Por dentro: `climate.indoors` liga a vista de casa de bonecas (a câmera sobe e olha de cima, sem colisão) e esconde chuva e neve.
+     - Porta: `doorNear()` / `useDoor('in'|'out')`. Perto da porta aparece "[E] Go into the Sleepy Boar" (ou "Go outside"); E (ou o botão de falar no toque) escurece a tela (`#fade`), teletransporta o jogador e desmonta o cavalo. NPCs passam pela porta com um ponto `{teleport: true}` no `path` do lugar.
+     - Por dentro: `climate.indoors` esconde chuva e neve e limita a distância da câmera a 5; a câmera é a terceira pessoa normal, com colisão nas paredes (camBlockers). A música lá fora fica mais baixa com a distância até a porta.
 5. `main.js`: imports na ordem, chamadas dos `init`, e o loop (`engine.runRenderLoop`, com `flush()` antes de `scene.render()`).
 
 ## O que já existe (em ordem)
@@ -131,4 +132,4 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
   - outros povos e regiões;
   - magia.
 - Desempenho no celular: cerca de 50 NPCs, cerca de 40 animais e partículas de clima. Vale testar.
-- Pontos fracos conhecidos: na tempestade o céu ainda fica meio azulado; no festival a multidão esconde a fogueira; o dinheiro compra pouco além do quarto, cavalos e passagens; na taverna os lampiões ficam pendurados no nada quando o teto some, e as pessoas sentadas não têm joelhos (perna reta).
+- Pontos fracos conhecidos: na tempestade o céu ainda fica meio azulado; no festival a multidão esconde a fogueira; o dinheiro compra pouco além do quarto, cavalos e passagens; na taverna as pessoas sentadas não têm joelhos (perna reta).
