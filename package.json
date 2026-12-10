@@ -1,0 +1,10 @@
+{
+  "name": "avavier",
+  "private": true,
+  "type": "module",
+  "description": "A small low-poly world to explore and build, starting in the village of Millbrook.",
+  "scripts": {
+    "dev": "node dev.js",
+    "start": "node dev.js"
+  }
+}
