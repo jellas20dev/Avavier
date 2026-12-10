@@ -862,9 +862,9 @@ function turnToward(obj, angle, t) {
 // ============================================================
 const PLAZA_RADIUS = 20;
 const ROAD_WIDTH = 6, ROAD_LENGTH = 110;
-const LOT_OFFSET = 14;                // distance from road center to house center
-const LOT_DISTANCES = [36, 58, 80];   // where houses sit along each road
-const GATE_Z = 96;                    // village gate on the south road
+const LOT_OFFSET = 17;                // distance from road center to house center
+const LOT_DISTANCES = [45, 67, 89];   // where houses sit along each road (lots are up to ~20 wide)
+const GATE_Z = 101;                   // village gate on the south road
 const tmpV = new THREE.Vector3();
 const between = (a, b) => a + rand() * (b - a);
 const randInt = (a, b) => Math.floor(between(a, b + 1));
@@ -1085,6 +1085,355 @@ function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimne
 
   addCollider(walls);
   camBlockers.push(walls, roofMesh);
+  return g;
+}
+
+// ============================================================
+//  HOME PLANNER — works out what a family needs (rooms and floor area, m²)
+//  and lays it out as blocks: a main house of 1 or 2 storeys, maybe a trade
+//  wing facing the street and a lean-to at the back. Numbers only, no meshes,
+//  so it can be tested on its own. Local space: front door looks at +Z.
+// ============================================================
+const TRADE_ROOMS = { // shop: a wing with a shop window; lean: a shed against the back wall
+  carpenter:  { label: 'joinery',      area: 22, wing: 'shop' },
+  weaver:     { label: 'loom room',    area: 18, wing: 'shop' },
+  potter:     { label: 'pottery',      area: 20, wing: 'shop', fire: true },
+  cobbler:    { label: 'shoe shop',    area: 13, wing: 'shop' },
+  chandler:   { label: 'chandlery',    area: 15, wing: 'shop', fire: true },
+  healer:     { label: 'apothecary',   area: 15, wing: 'shop' },
+  farmer:     { label: 'byre',         area: 22, wing: 'lean', shed: true },
+  shepherd:   { label: 'lambing shed', area: 14, wing: 'lean', shed: true },
+  woodcutter: { label: 'woodshed',     area: 10, wing: 'lean', shed: true },
+  hunter:     { label: 'smokehouse',   area: 9,  wing: 'lean', fire: true },
+  fisher:     { label: 'net loft',     area: 9,  wing: 'lean', shed: true },
+  beekeeper:  { label: 'honey room',   area: 8,  wing: 'lean' },
+};
+const HOME = {
+  hall: (n) => 20 + 4 * n,                     // kitchen and living room around the hearth
+  pantry: (n) => n >= 3 ? 6 + 1.5 * n : 0,
+  couple: 16, single: 13, kids: (k) => 10 + 4 * k,
+  ground2: 3.0, upper: 2.7, jetty: 0.45,       // storey heights; upper floor juts out over the street side
+  minW: 6.5, minW2: 8,                         // narrowest front for 1 and 2 storeys
+  oneStoreyMax: 11,                            // wider than this and the family builds upward
+  maxFront: 14.5,                              // widest footprint a lot can hold (house + wing)
+};
+const clampN = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function planHome(h, r = rand) {
+  const M = h.members, n = M.length;
+  const rooms = [];
+  const room = (kind, label, area, floor, who = [], block = 'main') => {
+    const o = { kind, label, area, floor, block, who: who.map(p => p.first) };
+    rooms.push(o);
+    return o;
+  };
+  const sum = (list) => list.reduce((s, o) => s + o.area, 0);
+  const main = (floor) => rooms.filter(o => o.block === 'main' && o.floor === floor);
+
+  // --- what the family needs ---
+  const hall = room('hall', 'hall', HOME.hall(n), 0, M);
+  if (HOME.pantry(n)) room('pantry', 'pantry', HOME.pantry(n), 0);
+  const adults = M.filter(p => p.rel === 'adult'), elders = M.filter(p => p.rel === 'elder');
+  if (adults.length) room('bed', 'bedroom', adults.length > 1 ? HOME.couple : HOME.single, 1, adults);
+  if (elders.length) room('bed', 'bedroom', elders.length > 1 ? HOME.couple : HOME.single, 0, elders); // old knees: no stairs
+  // brothers share with brothers, sisters with sisters; small children of both sexes may share; 3 at most
+  const kidRooms = [];
+  for (const k of M.filter(p => p.rel === 'kid').sort((a, b) => b.age - a.age)) {
+    const mate = kidRooms.find(rm => rm.length < 3 && rm.every(o => o.sex === k.sex || (o.group === 'child' && k.group === 'child')));
+    if (mate) mate.push(k); else kidRooms.push([k]);
+  }
+  for (const rm of kidRooms) room('bed', rm.length > 1 ? 'shared bedroom' : 'bedroom', HOME.kids(rm.length), 1, rm);
+
+  // the trades: the first craft gets a wing, the first outdoor trade a lean-to
+  let wing = null, lean = null;
+  for (const p of M.filter(p => p.profession && !p.retired && TRADE_ROOMS[p.profession])) {
+    const T = TRADE_ROOMS[p.profession];
+    if (T.wing === 'shop' && !wing) wing = { ...T, trade: p.profession, who: [p] };
+    else if (T.wing === 'lean' && !lean) lean = { ...T, trade: p.profession, who: [p] };
+    else if (T.wing === 'shop' && wing.trade === p.profession) { wing.area += T.area * 0.5; wing.who.push(p); } // same craft: a bigger shop
+    else if (T.wing === 'shop') room('trade', T.label, T.area, 0, [p]);   // a second craft moves into the house
+    else {
+      lean.area += T.area * (lean.trade === p.profession ? 0.5 : 0.6);
+      if (!lean.label.includes(T.label)) lean.label += ` and ${T.label}`;
+      lean.who.push(p);
+    }
+  }
+
+  // --- shape: one storey if it fits, else two (old folk always stay on one) ---
+  let D = clampN(6.8 + 0.35 * n + r() * 0.8, 7, 9.5);
+  const wingW = wing ? clampN(Math.sqrt(wing.area), 3.8, 5) : 0;
+  const maxW = HOME.maxFront - wingW;
+  const elderOnly = M.every(p => p.rel === 'elder');
+  const flatW = sum(rooms) / D;
+  const storeys = elderOnly || (flatW <= Math.min(HOME.oneStoreyMax, maxW) && !(n >= 3 && r() < 0.25)) ? 1 : 2;
+  if (storeys === 1) for (const o of rooms) o.floor = 0;
+  let W = storeys === 1 ? Math.max(flatW, HOME.minW + r() * 1.2)
+                        : Math.max(sum(main(0)) / D, sum(main(1)) / D, HOME.minW2);
+  if (W > maxW) { D = Math.min(10.5, D * W / maxW); W = maxW; } // too wide for the lot: build deeper
+
+  // spare floor becomes a parlour (downstairs) or a loft (upstairs), or just bigger rooms
+  const fill = (floor, label) => {
+    const spare = W * D - sum(main(floor));
+    if (spare >= 9) room(floor ? 'loft' : 'parlour', label, spare, floor);
+    else if (spare > 0) main(floor).sort((a, b) => b.area - a.area)[0].area += spare;
+  };
+  fill(0, 'parlour');
+  if (storeys === 2) fill(1, 'loft');
+
+  // rooms side by side along the front; downstairs the hall sits in the middle
+  const lay = (list) => { let x = 0; for (const o of list) { o.x0 = x; x += o.area / D; o.x1 = x; } };
+  const others = main(0).filter(o => o !== hall), k = Math.floor((others.length + (r() < 0.5 ? 0 : 1)) / 2);
+  const order = [...others.slice(0, k), hall, ...others.slice(k)];
+  lay(r() < 0.5 ? order.reverse() : order);
+  lay(main(1));
+
+  const P = { D, W, storeys, rooms, hall, wing: null, lean: null,
+              J: storeys === 2 ? HOME.jetty : 0,
+              h1: storeys === 2 ? HOME.ground2 : 3.3 + r() * 0.4 };
+  P.H = storeys === 2 ? P.h1 + HOME.upper : P.h1;
+
+  if (wing) { // L-shaped: the wing sits beside the house and juts toward the street
+    const side = r() < 0.5 ? -1 : 1, ww = wingW, wd = clampN(wing.area / ww, 3.8, D + 2);
+    const z1 = D / 2 + Math.min(2.4, wd - 1.5), x0 = side < 0 ? -ww : W;
+    P.wing = { ...wing, side, x0, x1: x0 + ww, z0: z1 - wd, z1, h: 3.3,
+               room: room('trade', wing.label, ww * wd, 0, wing.who, 'wing') };
+  }
+  if (lean) { // a shed against the back wall
+    const ld = clampN(lean.area / (W * 0.6), 2.6, 4), lw = clampN(lean.area / ld, 3, W - 0.6);
+    const x0 = r() < 0.5 ? 0.3 : W - 0.3 - lw;
+    P.lean = { ...lean, x0, x1: x0 + lw, z0: -D / 2 - ld, z1: -D / 2,
+               room: room('trade', lean.label, lw * ld, 0, lean.who, 'lean') };
+  }
+
+  // center the footprint on the lot (x = 0)
+  const bx0 = Math.min(0, P.wing?.x0 ?? 0), bx1 = Math.max(W, P.wing?.x1 ?? W), off = -(bx0 + bx1) / 2;
+  for (const o of rooms) if (o.block === 'main') { o.x0 += off; o.x1 += off; }
+  for (const b of [P.wing, P.lean]) if (b) { b.x0 += off; b.x1 += off; }
+  Object.assign(P, { mx0: off, mx1: W + off, bx0: bx0 + off, bx1: bx1 + off,
+                     bz0: P.lean ? P.lean.z0 : -D / 2 });
+  // front door in the hall: centered if a window fits on each side, else beside one window (toward the middle)
+  const hc = (hall.x0 + hall.x1) / 2, hs = hall.x1 - hall.x0;
+  P.doorX = hs >= 5.6 || hs < 3.8 ? hc : hc < (P.mx0 + P.mx1) / 2 ? hall.x1 - 1.0 : hall.x0 + 1.0;
+  // the back door opens from the hall, unless the lean-to is in the way (then it's the shed's door)
+  const blocked = P.lean && P.doorX > P.lean.x0 - 0.8 && P.doorX < P.lean.x1 + 0.8;
+  P.backDoor = blocked ? { x: (P.lean.x0 + P.lean.x1) / 2, z: P.lean.z0 - 0.5, shed: true } : { x: P.doorX, z: -D / 2 - 0.5 };
+  P.area = sum(rooms);
+  return P;
+}
+
+// "Two storeys, 118 m²: hall, pantry, 3 bedrooms, loft; pottery wing; byre at the back"
+function describeHome(P) {
+  const beds = P.rooms.filter(o => o.kind === 'bed').length;
+  const inside = ['hall', ...P.rooms.filter(o => o.kind === 'pantry').map(o => o.label),
+                  `${beds} bedroom${beds > 1 ? 's' : ''}`,
+                  ...P.rooms.filter(o => o.block === 'main' && ['parlour', 'loft', 'trade'].includes(o.kind)).map(o => o.label)];
+  let s = `${P.storeys === 2 ? 'Two storeys' : 'One storey'}, ${Math.round(P.area)} m²: ${inside.join(', ')}`;
+  if (P.wing) s += `; ${P.wing.label} wing`;
+  if (P.lean) s += `; ${P.lean.label} at the back`;
+  return s;
+}
+
+// ============================================================
+//  HOMES — builds a house from its plan. Every wall and roof also goes into
+//  one invisible proxy mesh per house: the camera still can't sit inside
+//  walls, but the visible meshes get merged with the rest of the village.
+// ============================================================
+const SHED_PLANKS = 0x9a7650;
+const SHOP_GOODS = { // a few things on the shop counter: [geometry, color]
+  carpenter: () => [box(0.3, 0.18, 0.22), 0xc8a06a],
+  weaver:    () => [box(0.34, 0.1, 0.26), pick([0x7a3a7a, 0xb5654a, 0x8aa04a, 0x3b5a8a])],
+  potter:    () => [cyl(0.1, 0.13, 0.26, 8), 0xb5653a],
+  cobbler:   () => [box(0.12, 0.16, 0.26), 0x4a2a1a],
+  chandler:  () => [cyl(0.04, 0.04, 0.3, 6), 0xf2ead0],
+  healer:    () => [cyl(0.06, 0.08, 0.24, 6), pick([0x5a8a3a, 0x8a5ab8, 0x3a8a8a])],
+};
+
+function homeWindow(g, x, y, z, rotY, shutter, w = 1) {
+  const o = new THREE.Group();
+  o.position.set(x, y, z);
+  o.rotation.y = rotY;
+  g.add(o);
+  add(o, box(w, 1, 0.06), GLASS, 0, 0, 0.03);
+  for (const sx of [-1, 1]) add(o, box(0.4, 1, 0.06), shutter, sx * (w / 2 + 0.22), 0, 0.05);
+  add(o, box(w + 0.2, 0.1, 0.22), BEAM, 0, -0.55, 0.1);   // sill
+  add(o, box(w + 0.2, 0.1, 0.08), BEAM, 0, 0.55, 0.04);   // lintel
+}
+
+// Window spots along a wall span [x0, x1], kept clear of the corners and of a door
+function windowSpots(x0, x1, door = null) {
+  const lo = x0 + 1.05, hi = x1 - 1.05;
+  if (hi < lo) return [];
+  if (door != null) return [door - 1.75, door + 1.75, door - 4.3, door + 4.3].filter(x => x >= lo && x <= hi);
+  const n = Math.max(1, Math.floor((x1 - x0) / 2.8));
+  return Array.from({ length: n }, (_, i) => x0 + (i + 0.5) * (x1 - x0) / n).filter(x => x >= lo && x <= hi);
+}
+
+// Pitched roof of two slabs plus the gable triangles (which take the wall color).
+// along: direction of the ridge ('x' or 'z'); len: ridge length; span: width across it.
+function pitchedRoof(g, cx, cz, along, len, span, baseY, rise, color, gableColor, proxy) {
+  const ov = 0.5, t = 0.18, half = span / 2, a = Math.atan2(rise, half);
+  const s = Math.hypot(half, rise) + ov;
+  const keep = (m) => { m.updateMatrix(); proxy.push(m.geometry.clone().applyMatrix4(m.matrix)); return m; };
+  for (const side of [-1, 1]) {
+    const off = side * (half / 2 + ov / 2 * Math.cos(a)), y = baseY + rise / 2 - ov / 2 * Math.sin(a) + t / 2;
+    const slab = along === 'x'
+      ? add(g, box(len + 0.6, t, s), color, cx, y, cz + off)
+      : add(g, box(s, t, len + 0.6), color, cx + off, y, cz);
+    if (along === 'x') slab.rotation.x = side * a; else slab.rotation.z = -side * a;
+    slab.material = mat(color, 0, 'roof');
+    keep(slab);
+  }
+  const gable = prismGeo(span, rise, len);
+  if (along === 'x') gable.rotateY(Math.PI / 2);
+  keep(add(g, gable, gableColor, cx, baseY, cz));
+  add(g, along === 'x' ? box(len + 0.7, 0.2, 0.2) : box(0.2, 0.2, len + 0.7), BEAM, cx, baseY + rise + 0.12, cz); // ridge
+}
+
+function chimneyAt(g, x, z, fromY, topY, size = 0.8) {
+  add(g, box(size, topY - fromY, size), STONE, x, (fromY + topY) / 2, z);
+  add(g, box(size + 0.15, 0.15, size + 0.15), STONE, x, topY - 0.05, z);
+  g.updateMatrixWorld(true);
+  CHIMNEYS.push(g.localToWorld(new THREE.Vector3(x, topY + 0.2, z)));
+}
+
+function buildHome(x, z, facing, P, look) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = Math.atan2(facing[0], facing[1]);
+  scene.add(g);
+  g.updateMatrixWorld(true);
+
+  const proxy = [];
+  const solid = (geo, color, px, py, pz, collide = true) => {
+    const m = add(g, geo, color, px, py, pz);
+    if (collide) addCollider(m);
+    proxy.push(geo.clone().translate(px, py, pz));
+    return m;
+  };
+  const posts = (x0, x1, z0, z1, y0, y1) => {
+    for (const px of [x0, x1]) for (const pz of [z0, z1]) add(g, box(0.3, y1 - y0, 0.3), BEAM, px, (y0 + y1) / 2, pz);
+  };
+  const band = (w, d, cx, cz, y) => add(g, box(w + 0.1, 0.24, d + 0.1), BEAM, cx, y, cz);
+  const { D, W, J, h1, H, mx0, mx1, wing, lean, doorX } = P;
+  const mcx = (mx0 + mx1) / 2, fz = D / 2, shutter = look.shutter;
+
+  // --- main block: ground floor, then the upper floor jutting over the front ---
+  solid(box(W, h1, D), look.wall, mcx, h1 / 2, 0);
+  posts(mx0, mx1, -fz, fz, 0, h1);
+  band(W, D, mcx, 0, h1 - 0.12);
+  if (P.storeys === 2) {
+    solid(box(W, H - h1, D + J), look.upper, mcx, (h1 + H) / 2, J / 2, false);
+    posts(mx0, mx1, -fz, fz + J, h1, H);
+    band(W, D + J, mcx, J / 2, H - 0.12);
+    for (let bx = mx0 + 0.4; bx < mx1; bx += (W - 0.8) / Math.max(1, Math.round(W / 2.2))) { // jetty brackets
+      add(g, box(0.16, 0.16, 0.75), BEAM, bx, h1 - 0.3, fz + 0.15).rotation.x = 0.7;
+    }
+  }
+  // the timber frame shows where the inside walls are
+  for (const o of P.rooms) {
+    if (o.block !== 'main' || o.x0 < mx0 + 0.1) continue;
+    const [y0, y1, zf] = o.floor ? [h1, H, fz + J] : [0, h1, fz];
+    add(g, box(0.22, y1 - y0, 0.1), BEAM, o.x0, (y0 + y1) / 2, zf + 0.03);
+    add(g, box(0.22, y1 - y0, 0.1), BEAM, o.x0, (y0 + y1) / 2, -fz - 0.03);
+  }
+
+  // roof: the ridge runs along the longer side
+  const along = W >= D + J ? 'x' : 'z';
+  const span = along === 'x' ? D + J : W, rise = span * 0.42;
+  pitchedRoof(g, mcx, J / 2, along, along === 'x' ? W : D + J, span, H, rise, look.roof, P.storeys === 2 ? look.upper : look.wall, proxy);
+
+  // the hearth's chimney rises from the hall
+  const hx = (P.hall.x0 + P.hall.x1) / 2;
+  if (along === 'x') chimneyAt(g, hx, J / 2 - span * 0.18, H - 0.5, H + rise * 0.64 + 1.2);
+  else {
+    const cx = clampN(hx, mcx - W * 0.3, mcx + W * 0.3);
+    chimneyAt(g, cx, -D * 0.2, H - 0.5, H + rise * (1 - Math.abs(cx - mcx) / (W / 2)) + 1.2);
+  }
+
+  // doors
+  add(g, box(1.6, 2.6, 0.1), BEAM, doorX, 1.3, fz + 0.03);
+  add(g, box(1.3, 2.4, 0.12), DOOR, doorX, 1.2, fz + 0.05);
+  add(g, box(1.7, 0.12, 0.7), STONE, doorX, 0.06, fz + 0.4); // doorstep
+  if (P.storeys === 1) add(g, box(2.0, 0.1, 0.9), BEAM, doorX, 2.85, fz + 0.4).rotation.x = 0.25; // little hood
+  if (!P.backDoor.shed) add(g, box(1.1, 2.1, 0.12), DOOR, doorX, 1.05, -fz - 0.05);
+
+  // windows: each room gets its own, front and back; gable ends get some too
+  const yUp = h1 + (H - h1) * 0.5, covered = (wx) => lean && wx > lean.x0 - 0.7 && wx < lean.x1 + 0.7;
+  P.frontWindows = [];
+  for (const o of P.rooms.filter(o => o.block === 'main')) {
+    const ground = o.floor === 0, y = ground ? 1.6 : yUp, w = ground ? 1 : 0.9;
+    for (const wx of windowSpots(o.x0, o.x1, o === P.hall ? doorX : null)) {
+      homeWindow(g, wx, y, ground ? fz : fz + J, 0, shutter, w);
+      if (ground) P.frontWindows.push(wx);
+    }
+    if (o.kind === 'pantry') continue; // pantries stay dark and cool
+    for (const wx of windowSpots(o.x0, o.x1, o === P.hall && !P.backDoor.shed ? doorX : null)) {
+      if (!ground || !covered(wx)) homeWindow(g, wx, y, -fz, Math.PI, shutter, w);
+    }
+  }
+  for (const sx of [-1, 1]) {
+    const ex = sx < 0 ? mx0 : mx1;
+    for (const wz of [-D / 4, D / 4]) {
+      if (wing && wing.side === sx && wz > wing.z0 - 0.9) continue; // the wing covers this side
+      homeWindow(g, ex, 1.6, wz, sx * Math.PI / 2, shutter);
+      if (P.storeys === 2) homeWindow(g, ex, yUp, wz, sx * Math.PI / 2, shutter, 0.9);
+    }
+  }
+
+  // --- trade wing: gable to the street, shop window with a counter and an awning ---
+  if (wing) {
+    const ww = wing.x1 - wing.x0, wd = wing.z1 - wing.z0, wcx = (wing.x0 + wing.x1) / 2, wcz = (wing.z0 + wing.z1) / 2, wh = wing.h;
+    const s = wing.side, wz = wing.z1;
+    solid(box(ww, wh, wd), look.wall, wcx, wh / 2, wcz);
+    posts(wing.x0, wing.x1, wing.z0, wing.z1, 0, wh);
+    band(ww, wd, wcx, wcz, wh - 0.12);
+    pitchedRoof(g, wcx, wcz, 'z', wd, ww, wh, ww * 0.5, look.roof, look.wall, proxy);
+    const dx = wcx - s * (ww / 2 - 1.0), sx = wcx + s * (ww / 2 - 1.25);
+    add(g, box(1.3, 2.5, 0.1), BEAM, dx, 1.25, wz + 0.03);
+    add(g, box(1.05, 2.3, 0.12), DOOR, dx, 1.15, wz + 0.05);
+    add(g, box(1.4, 1.0, 0.06), GLASS, sx, 1.65, wz + 0.03);
+    add(g, box(1.6, 0.1, 0.55), WOOD, sx, 1.08, wz + 0.3);                          // counter
+    add(g, box(1.8, 0.08, 0.95), shutter, sx, 2.4, wz + 0.42).rotation.x = 0.35;    // awning
+    const goods = SHOP_GOODS[wing.trade];
+    for (let i = 0; i < 4; i++) {
+      const [geo, color] = goods();
+      add(g, geo, color, sx - 0.55 + i * 0.37, 1.13 + (geo.parameters.height ?? 0.2) / 2, wz + 0.3);
+    }
+    homeWindow(g, s < 0 ? wing.x0 : wing.x1, 1.6, wcz, s * Math.PI / 2, shutter); // on its outer side
+    if (wing.fire) chimneyAt(g, wcx, wing.z0 + 0.8, wh - 0.3, wh + ww * 0.5 * 0.6 + 1.4, 0.7); // kiln
+  }
+
+  // --- lean-to: low shed roof sloping away from the house ---
+  if (lean) {
+    const lw = lean.x1 - lean.x0, ld = lean.z1 - lean.z0, lcx = (lean.x0 + lean.x1) / 2, lcz = (lean.z0 + lean.z1) / 2;
+    const hi = h1 - 0.25, lo = 2.3, color = lean.shed ? SHED_PLANKS : look.wall;
+    solid(box(lw, lo, ld), color, lcx, lo / 2, lcz);
+    const wedge = new THREE.Shape(); // the triangle between the low wall top and the roof
+    wedge.moveTo(-ld / 2, 0); wedge.lineTo(ld / 2, 0); wedge.lineTo(ld / 2, hi - lo); wedge.closePath();
+    const wedgeGeo = new THREE.ExtrudeGeometry(wedge, { depth: lw, bevelEnabled: false }).translate(0, 0, -lw / 2).rotateY(-Math.PI / 2);
+    solid(wedgeGeo, color, lcx, lo, lcz, false);
+    posts(lean.x0, lean.x1, lean.z0, lean.z0, 0, lo);
+    const a = Math.atan2(hi - lo, ld), len = Math.hypot(ld, hi - lo) + 0.5;
+    const roofM = add(g, box(lw + 0.4, 0.16, len), look.roof, lcx, (hi + lo) / 2 - 0.25 * Math.sin(a) + 0.1, lcz - 0.25 * Math.cos(a));
+    roofM.rotation.x = -a;
+    roofM.material = mat(look.roof, 0, 'roof');
+    roofM.updateMatrix();
+    proxy.push(roofM.geometry.clone().applyMatrix4(roofM.matrix));
+    const doorW = lean.shed ? 1.8 : 1.1;
+    add(g, box(doorW + 0.2, 2.1, 0.1), BEAM, P.backDoor.x, 1.05, lean.z0 - 0.03);
+    add(g, box(doorW, 1.95, 0.12), DOOR, P.backDoor.x, 0.98, lean.z0 - 0.05);
+    if (lean.fire) chimneyAt(g, lean.x1 - 0.6, lcz, lo, hi + 1.4, 0.5);
+  }
+
+  // the camera's stand-in for all of the above
+  const proxyMesh = new THREE.Mesh(mergeGeometries(proxy.map(geo => {
+    const q = geo.index ? geo.toNonIndexed() : geo;
+    for (const k of Object.keys(q.attributes)) if (k !== 'position') q.deleteAttribute(k);
+    return q;
+  })));
+  proxyMesh.visible = false;
+  g.add(proxyMesh);
+  camBlockers.push(proxyMesh);
   return g;
 }
 
@@ -1463,42 +1812,42 @@ const PROPS = {
 };
 
 // Builds a lot around a house from what its family likes and does.
+// lot: { x0, x1 } fence lines, front = street fence, gx = garden gate (in line with the front door).
 // Returns spots where each resident likes to stand: { owner, lx, lz, lrot }
-function buildLot(g, w, d, yard, h) {
-  const L = w + 5, front = d / 2 + yard - 0.4;
+function buildLot(g, P, lot, h) {
+  const { x0: lx0, x1: lx1, front, gx } = lot, fz = P.D / 2;
   const who = (it) => h.members.filter(p => p.interests.includes(it));
   const spots = [];
   const spot = (owner, lx, lz, lrot, kind = 'front') => spots.push({ owner, lx, lz, lrot, kind });
 
-  add(g, box(1.4, 0.04, yard), 0xc9bca0, 0, 0.03, d / 2 + yard / 2); // stone path to the road
+  add(g, box(1.4, 0.04, front - fz), 0xc9bca0, gx, 0.03, (fz + front) / 2); // stone path to the road
 
-  // --- beds under the windows: favorite flowers, else herbs, else gravel ---
+  // --- beds along the front wall, either side of the door: favorite flowers, else herbs, else gravel ---
   const flowerFans = who('flowers'), herbFans = who('herbs');
-  const bw = w / 2 - 1.3;
-  [-1, 1].forEach((sx, i) => {
-    const bx = sx * (1.1 + bw / 2);
+  [[P.mx0 + 0.25, gx - 1.1], [gx + 1.1, P.mx1 - 0.25]].filter(([a, b]) => b - a >= 1).forEach(([a, b], i) => {
+    const bx = (a + b) / 2, bw = b - a;
     if (flowerFans.length) {
       const fan = flowerFans[i % flowerFans.length];
-      flowerBed(g, bx, d / 2 + 0.6, bw, 0.9, { species: fan.flower });
-      spot(fan, bx, d / 2 + 1.7, Math.PI);
+      flowerBed(g, bx, fz + 0.6, bw, 0.9, { species: fan.flower });
+      spot(fan, bx, fz + 1.7, Math.PI);
     } else if (herbFans.length) {
-      flowerBed(g, bx, d / 2 + 0.6, bw, 0.9, { species: 'herbs' });
-      spot(herbFans[0], bx, d / 2 + 1.7, Math.PI);
-    } else add(g, box(bw, 0.06, 0.9), 0x9a9080, bx, 0.03, d / 2 + 0.6);
+      flowerBed(g, bx, fz + 0.6, bw, 0.9, { species: 'herbs' });
+      spot(herbFans[0], bx, fz + 1.7, Math.PI);
+    } else add(g, box(bw, 0.06, 0.9), 0x9a9080, bx, 0.03, fz + 0.6);
   });
-  if (flowerFans.length) { // window boxes
+  if (flowerFans.length) { // window boxes under the ground-floor windows
     const sp = FLOWERS[flowerFans[0].flower].shape === 'tall' ? 'tulips' : flowerFans[0].flower;
-    for (const sx of [-1, 1]) flowerBed(g, sx * w * 0.3, d / 2 + 0.22, 1.1, 0.3, { y: 0.8, height: 0.22, color: BEAM, species: sp });
+    for (const wx of P.frontWindows.slice(0, 4)) flowerBed(g, wx, fz + 0.22, 1.1, 0.3, { y: 0.8, height: 0.22, color: BEAM, species: sp });
   }
 
   // --- hedge or fence; topiary lovers keep hedges and frame the gate with cypresses ---
   const topiaryFans = who('topiary');
   const hedge = topiaryFans.length > 0 || rand() < 0.4;
-  boundary(g, -L / 2, front, -1.1, front, hedge);
-  boundary(g, 1.1, front, L / 2, front, hedge);
-  for (const sx of [-1, 1]) boundary(g, sx * L / 2, 0, sx * L / 2, front, hedge);
+  boundary(g, lx0, front, gx - 1.1, front, hedge);
+  boundary(g, gx + 1.1, front, lx1, front, hedge);
+  for (const lx of [lx0, lx1]) boundary(g, lx, 0, lx, front, hedge);
   if (topiaryFans.length) {
-    for (const sx of [-1, 1]) addCollider(add(g, new THREE.ConeGeometry(0.45, 2.8, 6), 0x2f5f2f, sx * 1.7, 1.4, front - 0.6));
+    for (const sx of [-1, 1]) addCollider(add(g, new THREE.ConeGeometry(0.45, 2.8, 6), 0x2f5f2f, gx + sx * 1.7, 1.4, front - 0.6));
   }
 
   // --- front yard: one feature per half, from the family's interests ---
@@ -1506,9 +1855,11 @@ function buildLot(g, w, d, yard, h) {
   for (const p of h.members) for (const it of p.interests) {
     if (['trees', 'games', 'topiary', 'stories', 'flowers', 'herbs'].includes(it)) wishes.push([it, p]);
   }
-  const hz = (d / 2 + 1.3 + front - 0.5) / 2;
-  [-1, 1].forEach((sx, i) => {
-    const hx = sx * (L / 4 + 0.3), wish = wishes[i];
+  [[lx0 + 0.6, gx - 1.0], [gx + 1.0, lx1 - 0.6]].forEach(([a, b], i) => {
+    if (b - a < 2.6) return; // no room on this side
+    const hx = (a + b) / 2, wish = wishes[i];
+    const reach = P.wing && P.wing.x1 > a && P.wing.x0 < b ? P.wing.z1 : fz; // a trade wing may stick out here
+    const hz = Math.min(front - 1.9, (reach + 1.6 + front - 0.5) / 2);
     g.updateMatrixWorld(true);
     if (!wish) {
       const p = g.localToWorld(tmpV.set(hx, 0, hz));
@@ -1529,34 +1880,39 @@ function buildLot(g, w, d, yard, h) {
   // --- beside the house: workshop props of whoever still works ---
   const workers = h.members.filter(p => p.profession && !p.retired && PROFESSIONS[p.profession].prop);
   workers.slice(0, 2).forEach((p, i) => {
-    const sx = i ? 1 : -1, ax = sx * (w / 2 + 1.25), prof = PROFESSIONS[p.profession];
-    PROPS[prof.prop](g, ax, h.members.map(m => m.favColor));
+    const sx = i ? 1 : -1, ax = sx < 0 ? P.bx0 - 1.25 : P.bx1 + 1.25, prof = PROFESSIONS[p.profession];
+    const beside = P.wing?.side === sx ? P.wing : null;  // run the prop along the wing if it's on this side
+    const pg = new THREE.Group();
+    pg.position.z = beside ? (beside.z0 + beside.z1) / 2 - 0.4 : -0.4;
+    g.add(pg);
+    g.updateMatrixWorld(true);
+    PROPS[prof.prop](pg, ax, h.members.map(m => m.favColor));
     if (prof.prop === 'hives') (h.hiveOwners ??= []).push({ owner: p, count: 2 });
-    spot(p, ax, d / 2 + 0.9, Math.PI);
+    spot(p, ax, (beside ? beside.z1 : fz) + 0.9, Math.PI);
     if (prof.sign) { // shop sign by the road
-      add(g, box(0.15, 2.4, 0.15), BEAM, sx * 2.6, 1.2, front + 0.35);
+      add(g, box(0.15, 2.4, 0.15), BEAM, gx + sx * 2.6, 1.2, front + 0.35);
       const sign = makeSign(prof.label, 1.5, 0.45);
-      sign.position.set(sx * 2.6, 2.0, front + 0.45);
+      sign.position.set(gx + sx * 2.6, 2.0, front + 0.45);
       g.add(sign);
     }
   });
 
   // --- back yard: animal pen and/or vegetable patch, beehives in the corners ---
   const animalFans = who('animals'), vegFans = who('vegetables'), beeFans = who('bees');
-  const z0 = -d / 2 - 5.6, z1 = -d / 2 - 1.4, bwid = w * 0.8;
+  const z0 = P.bz0 - 5.6, z1 = P.bz0 - 1.4, bwid = Math.min(P.W * 0.9, 11), bcx = (P.mx0 + P.mx1) / 2;
   const parts = [];
   if (animalFans.length) parts.push('pen');
   if (vegFans.length) parts.push('veg');
   const seg = bwid / Math.max(1, parts.length);
   parts.forEach((part, i) => {
-    const x0 = -bwid / 2 + i * seg + (i ? 0.3 : 0), x1 = -bwid / 2 + (i + 1) * seg - (i < parts.length - 1 ? 0.3 : 0);
+    const x0 = bcx - bwid / 2 + i * seg + (i ? 0.3 : 0), x1 = bcx - bwid / 2 + (i + 1) * seg - (i < parts.length - 1 ? 0.3 : 0);
     if (part === 'pen') { h.pen = { type: animalFans[0].animal, owner: animalFans[0], count: animalPen(g, x0, x1, z0, z1, animalFans[0].animal) }; spot(animalFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
     else { vegPatch(g, x0, x1, z0, z1, vegFans[0].veg); spot(vegFans[0], (x0 + x1) / 2, z1 + 0.7, Math.PI, 'back'); }
   });
   if (beeFans.length && !workers.some(p => p.profession === 'beekeeper')) {
-    for (const sx of [-1, 1]) hive(g, sx * (w / 2 + 1.3), -d / 2 - 1.2);
+    for (const hx of [P.bx0 - 1.3, P.bx1 + 1.3]) hive(g, hx, -fz - 1.2);
     (h.hiveOwners ??= []).push({ owner: beeFans[0], count: 2 });
-    spot(beeFans[0], w / 2 + 1.3, -d / 2 - 0.6, Math.PI, 'back');
+    spot(beeFans[0], P.bx1 + 1.3, -fz - 0.6, Math.PI, 'back');
   }
 
   return spots;
@@ -1565,6 +1921,7 @@ function buildLot(g, w, d, yard, h) {
 // Every house remembers its doors, garden gate and road, so people can walk home
 const HOUSES = [];
 const HOUSEHOLDS = []; // { h: family, house }
+const LOTS = [];       // world-space rectangles of every house lot
 const ROAD_IDS = { north: 0, south: 1, east: 2, west: 3 };
 const roadPoint = (road, t) => ({ x: ROADS[road][0] * t, z: ROADS[road][1] * t });
 
@@ -1574,9 +1931,9 @@ const hoursFor = (p) => ['farmer', 'shepherd'].includes(p.profession) ? [5.5, 18
 
 // Turns some family members into NPCs. Their "work" place is their favorite spot
 // (or the yard), their "home" is inside the house.
-function placeResidents(g, d, yard, h, spots, house) {
-  const front = d / 2 + yard - 0.4;
-  const W = (lx, lz) => { const p = g.localToWorld(tmpV.set(lx, 0, lz)); return { x: p.x, z: p.z }; };
+function placeResidents(g, P, lot, h, spots, house) {
+  const { front, gx } = lot, fz = P.D / 2;
+  const W =(lx, lz) => { const p = g.localToWorld(tmpV.set(lx, 0, lz)); return { x: p.x, z: p.z }; };
   const young = h.members.filter(p => p.group === 'child' || p.group === 'teen');
   const grown = h.members.filter(p => !young.includes(p));
   const visible = [];
@@ -1594,16 +1951,16 @@ function placeResidents(g, d, yard, h, spots, house) {
     const base = { road: house.road, t: house.t };
     let work;
     if (young.includes(p)) {  // kids roam the front yard and the road
-      const c = W(0, front + 1.5);
+      const c = W(gx, front + 1.5);
       work = { ...base, kind: 'wander', x: c.x, z: c.z, radius: 5, path: [c] };
     } else if (mine.length && rand() < 0.75) {
       const s = pick(mine), sp = spotFrom(g, s.lx, s.lz, s.lrot), pt = { x: sp.x, z: sp.z };
       work = { ...base, kind: 'stand', x: sp.x, z: sp.z, rot: sp.rot,
                path: s.kind === 'back' ? [pt, house.backDoor, { ...house.door, teleport: true }, house.gate]
-                                       : [pt, W(0, front - 0.8), house.gate] };
+                                       : [pt, W(gx, front - 0.8), house.gate] };
     } else {
-      const c = W(0, d / 2 + yard / 2);
-      work = { ...base, kind: 'wander', x: c.x, z: c.z, radius: yard / 2 - 0.5, path: [c, house.gate] };
+      const c = W(gx, (fz + 1 + front) / 2);
+      work = { ...base, kind: 'wander', x: c.x, z: c.z, radius: Math.min(3.5, (front - fz - 1) / 2 - 0.5), path: [c, house.gate] };
     }
     def.places = { work, home: house.inside };
     NPCS.push(def);
@@ -1615,28 +1972,26 @@ ROADS.forEach(([dx, dz], road) => {
   for (const dist of LOT_DISTANCES) {
     for (const side of [-1, 1]) {
       const px = -dz * side, pz = dx * side;  // perpendicular to the road
-      const h = makeHousehold(), n = h.members.length;
+      const h = makeHousehold();
+      const P = planHome(h);   // the family decides the rooms, the rooms decide the house
       const elderly = h.members.every(p => p.group === 'elder');
-      const twoStory = n >= 4 || rand() < 0.25;
-      const w = 6.8 + n * 0.4 + rand(), d = 6 + rand() * 1.5;
-      const height = twoStory ? 5.6 + rand() * 0.6 : 3.8 + rand() * 0.6;
-      const yard = LOT_OFFSET - d / 2 - ROAD_WIDTH / 2 - 0.6;
-      const crafty = h.members.some(p => ['potter', 'chandler'].includes(p.profession) && !p.retired);
-      const g = makeHouse({
-        x: dx * dist + px * LOT_OFFSET, z: dz * dist + pz * LOT_OFFSET,
-        facing: [-px, -pz], w, d, h: height, twoStory,
-        wall: elderly ? pick([0xcfc3a5, 0xd6caa8]) : pick(WALL_COLORS),
+      const wall = elderly ? pick([0xcfc3a5, 0xd6caa8]) : pick(WALL_COLORS);
+      const g = buildHome(dx * dist + px * LOT_OFFSET, dz * dist + pz * LOT_OFFSET, [-px, -pz], P, {
+        wall, upper: rand() < 0.5 ? wall : pick(WALL_COLORS),
         roof: elderly ? 0x6a7a4a : pick(ROOF_COLORS),           // old houses get mossy roofs
         shutter: h.members[0].favColor,
-        chimney: crafty || rand() > 0.3,
       });
-      const spots = buildLot(g, w, d, yard, h);
+      const lot = { x0: P.bx0 - 2.6, x1: P.bx1 + 2.6, front: LOT_OFFSET - ROAD_WIDTH / 2 - 1.0, gx: P.doorX };
+      const spots = buildLot(g, P, lot, h);
       g.updateMatrixWorld(true);
       const W = (lx, lz) => { const p = g.localToWorld(tmpV.set(lx, 0, lz)); return { x: p.x, z: p.z }; };
-      const house = { door: W(0, d / 2 + 0.5), backDoor: W(0, -d / 2 - 0.5), gate: W(0, d / 2 + yard + 0.5), road, t: dist };
+      const house = { door: W(P.doorX, P.D / 2 + 0.5), backDoor: W(P.backDoor.x, P.backDoor.z),
+                      gate: W(lot.gx, lot.front + 0.9), road, t: dist, plan: P };
       house.inside = { kind: 'inside', ...house.door, path: [house.door, house.gate], road, t: dist };
       HOUSES.push(house);
-      placeResidents(g, d, yard, h, spots, house);
+      const a = W(lot.x0, P.bz0 - 6.2), b = W(lot.x1, lot.front + 0.5); // the whole lot, for keeping trees out
+      LOTS.push({ minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) });
+      placeResidents(g, P, lot, h, spots, house);
       HOUSEHOLDS.push({ h, house });
     }
   }
@@ -1836,7 +2191,8 @@ for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
   const x = Math.cos(a) * r, z = Math.sin(a) * r;
   const offRoad = Math.abs(x) > ROAD_WIDTH && Math.abs(z) > ROAD_WIDTH;
   const outsideVillage = r > 100 || (Math.abs(x) > 26 && Math.abs(z) > 26 && r > 46);
-  if (offRoad && outsideVillage) { tree(x, z); placed++; }
+  const inLot = LOTS.some(b => x > b.minX - 2.5 && x < b.maxX + 2.5 && z > b.minZ - 2.5 && z < b.maxZ + 2.5);
+  if (offRoad && outsideVillage && !inLot) { tree(x, z); placed++; }
 }
 
 // --- The Counting House (the bank), north of the plaza ---
@@ -1870,7 +2226,7 @@ const CHAPEL_INSIDE = { kind: 'inside', x: 28, z: -18.3, path: [pt(28, -18.3), p
 
 // How to get from each named spot to a road
 const SPOT_ACCESS = {
-  gate:   { path: [], road: 1, t: 95 },
+  gate:   { path: [], road: 1, t: GATE_Z - 1 },
   herbs:  { path: [pt(-25, 4)], road: 3, t: 25 },
   forge:  { path: [pt(22, 19)], road: 2, t: 22 },
   tavern: { path: [pt(-22, -15)], road: 3, t: 22 },
@@ -2281,7 +2637,7 @@ tint(mat(0x7cb35a, 0, 'ground'), 0.92, 0.2,   // grass: fresh in spring, dry in 
   [[0.5, 0x7cb35a], [3.5, 0x86b850], [5.5, 0x9ab04a], [7.5, 0xa8a050], [9.2, 0x8a9468], [12.5, 0x86a060]]);
 tint(mat(0xb8ab94, 0, 'ground'), 0.85, 0.35);  // plaza
 tint(mat(0xa58a62, 0, 'ground'), 0.8, 0.4);    // roads (mud!)
-for (const c of new Set([...ROOF_COLORS, 0x55606e, 0x4a5560])) tint(mat(c, 0, 'roof'), 0.95, 0.25);
+for (const [key, m] of matCache) if (key.endsWith(':roof')) tint(m, 0.95, 0.25); // every roof, mossy ones too
 for (const c of [...GREENS, 0x3f8f4a, 0x357a3f, 0x4a9a4a]) tint(mat(c, 0, 'foliage'), 0.55, 0);
 for (const c of [...GREENS, 0x2f6f2f]) tint(mat(c, 0, 'bush'), 0.5, 0);
 for (const T of Object.values(TREES)) tint(mat(T.leaf, 0, 'canopy'), 0.45, 0, T.keys);
@@ -2536,7 +2892,7 @@ for (const hh of HOUSEHOLDS) {
   // the house: the richest grown-up owns it (or rents it), the rest share it
   if (grown.length) {
     const head = [...grown].sort((a, b) => Object.keys(TIERS).indexOf(b.account.tier) - Object.keys(TIERS).indexOf(a.account.tier))[0];
-    const value = Math.round(4000 + h.members.length * 500 + erand() * 3000);
+    const value = Math.round(house.plan.area * 48 + erand() * 2500); // priced by its floor area
     const rents = head.account.tier === 'poor' ? erand() < 0.7 : head.account.tier === 'modest' ? erand() < 0.3 : false;
     head.account.home = rents ? { type: 'rents', value, rent: erange(36, 60), road: house.road }
                               : { type: 'owns', value, road: house.road };
@@ -3477,6 +3833,7 @@ function sheetHTML(a) {
   if (a.kind !== 'institution') html += `<span>Worth <b>${money(netWorth(a))}</b></span>`;
   html += '</div>';
   html += row('Home', homeText(a));
+  html += row('House', a.house?.plan ? describeHome(a.house.plan) : '');
   html += row('Land', a.land ? `${a.land} acres (${money(a.land * PRICES.acre)})${a.landRentedOut ? `, ${a.landRentedOut} rented to ${a.fieldTenant.name}` : ''}` : '');
   html += row('Animals', animals);
   html += row('Owns', a.items.map(([n, v]) => v ? `${n} (${money(v)})` : n).join(', '));

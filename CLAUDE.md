@@ -27,8 +27,10 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
    - `mat(color, emissive, tag)` guarda os materiais em cache por cor. A `tag` cria uma cópia separada, usada em telhados, grama e folhagem para que a neve não pinte roupas.
    - Outros helpers: `add`, `rand` (com semente fixa, para a vila sair sempre igual), colisores AABB e `SPOTS`.
 9. Mundo:
-   - Base: instancing (`scatter` / `buildInstances`), flores, chão e estradas (4 estradas a partir da praça, de raio 20).
-   - Casas: `makeHouse` e as famílias procedurais (`makeHousehold`, `buildLot`, `placeResidents`), com `HOUSES` e `HOUSEHOLDS`.
+   - Base: instancing (`scatter` / `buildInstances`), flores, chão e estradas (4 estradas a partir da praça, de raio 20). Lotes a 45/67/89 ao longo de cada estrada, 17 do eixo; portão em z 101.
+   - Casas dos moradores: `planHome(h)` calcula cômodos e m² a partir da família (salão, despensa, quartos por idade/sexo, parlour/loft para sobra, `TRADE_ROOMS`: ala de ofício na frente ou puxado nos fundos) e decide 1 ou 2 andares (idosos sempre térreo). `buildHome` constrói a planta (sobrado com balanço, ala em L com vitrine, puxado, chaminé no salão) com um proxy invisível para a câmera. `describeHome` gera o texto do livro-razão. Lotes em `LOTS` (as árvores não nascem neles).
+   - `makeHouse` (caixa simples) ficou só para taverna, capela e banco.
+   - Famílias: `makeHousehold`, `buildLot(g, P, lot, h)`, `placeResidents`, com `HOUSES` (cada um com `plan`) e `HOUSEHOLDS`.
    - Construções:
 
      | Lugar | Posição |
@@ -37,7 +39,7 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
      | Capela | (28, -26) |
      | Forja | (24, 24) |
      | Fazenda | (-26, 26) |
-     | Portão | z 96 |
+     | Portão | z 101 |
      | Banca de ervas | (-24, 7.5) |
      | Casa de Contagem (banco) | (12.5, -25) |
 
@@ -66,6 +68,7 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
    - Contas, bens, terras e animais de cada adulto; compras entre moradores; aluguel, impostos e dízimo; banco com juros e empréstimos.
    - O jogador compra, aluga quarto e usa o banco.
    - O livro-razão (L) mostra tudo isso.
+7. Casas planejadas pela família: cômodos e área (≈55–210 m²) vêm de quem mora e do ofício; o valor da casa é proporcional à área.
 
 ## Testes (Windows, sem Python, com node disponível)
 - Sintaxe: extrair o `<script type="module">` para um `.mjs` e rodar `node --check`.
