@@ -100,6 +100,28 @@
   #btn-ledger { right: 12px; top: 68px; width: 48px; height: 48px; font-size: 18px !important; }
   #btn-talk { right: 128px; bottom: 96px; width: 68px; height: 68px; opacity: .35; }
   #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
+  #btn-horse { right: 12px; top: 124px; width: 48px; height: 48px; font-size: 20px !important; display: none; }
+  #btn-horse.owned { display: block; }
+
+  /* --- a visit to a neighboring town --- */
+  #journey {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(600px, 94vw); max-height: 92vh;
+    overflow-y: auto; z-index: 9; background: rgba(28, 20, 12, .96); border: 2px solid #c9a26b; border-radius: 10px;
+    color: #f3e9d2; font-family: Georgia, serif; padding: 14px 20px; display: none; box-sizing: border-box;
+  }
+  #journey.open { display: block; }
+  #jr-head { color: #ffd76a; font-size: 22px; }
+  #jr-head small { display: block; color: #c9a26b; font-size: 13px; margin-top: 2px; }
+  #jr-time { color: #d8c8a8; font-size: 12px; margin: 6px 0 8px; }
+  #jr-text { font-size: 15px; line-height: 1.5; margin-bottom: 10px; }
+  #jr-text p { margin: 0 0 8px; }
+  #jr-text .said { color: #e8d8a8; font-style: italic; }
+  #jr-choices button {
+    display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 10px; cursor: pointer;
+    background: rgba(201, 162, 107, .15); border: 1px solid #8a6a3a; border-radius: 6px; color: #f3e9d2; font: 15px Georgia, serif;
+  }
+  #jr-choices button:hover { background: rgba(201, 162, 107, .35); }
+  #jr-choices button:disabled { opacity: .45; cursor: default; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -116,7 +138,7 @@
   <div id="purse"></div>
   <div class="desktop-only">
     <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
-    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time &nbsp; <b>L</b>: ledger
+    <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time &nbsp; <b>L</b>: ledger &nbsp; <b>H</b>: horse
   </div>
 </div>
 <div id="touch-ui">
@@ -125,7 +147,9 @@
   <button id="btn-jump">Jump</button>
   <button id="btn-time">⏩</button>
   <button id="btn-ledger">📒</button>
+  <button id="btn-horse">🐎</button>
 </div>
+<div id="journey"><div id="jr-head"></div><div id="jr-time"></div><div id="jr-text"></div><div id="jr-choices"></div></div>
 <div id="labels"></div>
 <div id="prompt"></div>
 <div id="dialogue">
@@ -195,7 +219,8 @@ const NPCS = [
     dialogue: [
       ['Halt! ...Ah, just a traveler. Welcome to Millbrook.',
        'Mind the roads after dark. The wolves have been bolder this winter.',
-       'The market is straight ahead, in the square.'],
+       'The market is straight ahead, in the square.',
+       'The coach to the other towns waits in the square, mornings and afternoons. Tamsin sells horses at the stables, just outside.'],
       ['Keep out of trouble, traveler.'],
     ],
   },
@@ -346,6 +371,17 @@ const NPCS = [
       ['Welcome to the Millbrook Counting House. Every copper counted, every debt remembered.',
        'Twelve coppers make a silver, twenty silvers make a crown. Write it down. People forget.'],
       ['Coin sleeps safer in my vault than under your mattress, traveler.'],
+    ],
+  },
+  {
+    name: 'Tamsin', role: 'Stablemaster', behavior: 'stand', spot: 'stable',
+    schedule: 'worker', hours: [6, 19.5],
+    look: { skin: 0xd9a066, shirt: 0x6a4a2a, pants: 0x3a2a1a, hair: 0x2a1a10, hat: 'wide', hatColor: 0x5a3d26 },
+    dialogue: [
+      ['Easy, easy. Horses can smell a town boot from across the road.',
+       'I sell horses, stable them, and listen to them. They talk more sense than most of Millbrook.',
+       'Carters rest their teams here before the long road south to Thornwick.'],
+      ["Every carter on these roads owes me a favor or a horseshoe. Usually both."],
     ],
   },
 ];
@@ -701,6 +737,7 @@ const GOODS = {
   repairs:  { seller: 'carpenter',  price: 18 },
   linen:    { seller: 'weaver',     price: 8 },
   tonic:    { seller: 'healer',     price: 5 },
+  oats:     { seller: 'Tamsin',     price: 2 },
 };
 
 // The village's own people with special jobs. pay: daily income from travelers/outside,
@@ -722,6 +759,7 @@ const SPECIAL_ACCOUNTS = {
   'Bert':               { tier: 'poor', pay: 2, debt: 900 },
   'Wim':                { tier: 'modest', profession: 'farmer', land: 10, animals: { ox: 1, goat: 1 } },
   'Master Corwin Vell': { tier: 'wealthy', salary: [480, 'bank'], owns: [['a house behind the Counting House', 9600]] },
+  'Tamsin':             { tier: 'comfortable', pay: 6, animals: { horse: 4 }, owns: [['the stables by the gate', 3600]] },
 };
 // What the traveler can buy. [item, price, special action]
 const SHOP = {
@@ -733,6 +771,104 @@ const SHOP = {
   'Gerrit':  [['a hunting knife', 24]],
   'Hilda':   [['a mug of ale', 1], ['a room for the night', 2, 'sleep']],
 };
+// ============================================================
+//  ROADS OUT — the four neighboring towns, the carts that come and go
+//  between them and Millbrook, and the horses the traveler can buy.
+//  road: 0 north, 1 south, 2 east, 3 west. hours: travel time on foot.
+// ============================================================
+const TOWNS = {
+  thornwick: {
+    name: 'Thornwick', road: 1, kind: 'Walled market town on the river, south', hours: 7, fare: 6, inn: 4, work: [6, 10],
+    about: ['Barges, bells and a market three times the size of Millbrook\'s. Half the town wears blue, and laughs at Millbrook for not doing it.',
+            'The bishop of the Light keeps his seat here, in a cathedral that took ninety years to build and is still not finished.'],
+    goods: [['a blue ribbon', 3], ['a jar of river salt', 4], ['a printed almanac', 30], ['a pair of spectacles', 60]],
+    news: ['The bishop has sent two monks north to look for the tower that vanished from Highcairn hill. They have not written back.',
+           'A barge came downriver with no crew, only a cargo of cherries. In winter.',
+           'Grain prices are up. Thornwick merchants say Millbrook farmers are getting rich. Millbrook farmers say otherwise.',
+           'They hanged no one this month. The magistrate is said to be in a very bad mood about it.'],
+  },
+  highcairn: {
+    name: 'Highcairn', road: 0, kind: 'Hill town of shepherds and stonecutters, north', hours: 9, fare: 8, inn: 3, work: [5, 8],
+    about: ['Grey stone houses climb a bare hill. The wind never stops, and the sheep never seem to mind.',
+            'On the hilltop there is a ring of short grass where a tower stood until forty years ago. Nobody saw it fall. One morning it was simply gone.'],
+    goods: [['a wheel of hill cheese', 6], ['a wool scarf', 12], ['a chip of stone from the tower ring', 2]],
+    news: ['Snow never settles inside the ring where the tower stood. The shepherds keep their flocks away from it.',
+           'A stonecutter found a carved step in the quarry, deep in solid rock. It leads down.',
+           'The wool was thick this year. Old folk say that means a long winter, or nothing at all.'],
+  },
+  ironhollow: {
+    name: 'Ironhollow', road: 2, kind: 'Mining town under the Iron Hills, east', hours: 8, fare: 9, inn: 4, work: [8, 14],
+    about: ['Smoke, slag heaps and the clatter of ore carts. Everyone here has black under their nails and coin in their boots.',
+            'The mine owner, a woman called Mother Gaunt, owns most of the town and all of its debts.'],
+    goods: [['a miner\'s lamp', 18], ['a lump of green-veined ore', 12], ['a sack of coal', 5]],
+    news: ['The seventh shaft is closed. The miners say something down there sings back when they sing.',
+           'Green ore turned up in the deep seams. It is warm to the touch and the smiths will not work it.',
+           'Mother Gaunt is buying every horse she can find. Nobody knows what for.'],
+  },
+  fernwatch: {
+    name: 'Fernwatch', road: 3, kind: 'Woodland hamlet at the edge of the Greenwood, west', hours: 5, fare: 5, inn: 2, work: [4, 7],
+    about: ['A ring of timber houses on stilts, half swallowed by ferns. The Greenwood starts where the last fence ends.',
+            'Charcoal burners and woodcutters live here, and they all keep a lantern lit in the window that faces the forest.'],
+    goods: [['a bundle of charcoal', 3], ['a carved wooden fox', 8], ['a jar of forest honey', 5]],
+    news: ['The burners will not work past the third ridge any more. The green lights came closer last month.',
+           'A child walked into the Greenwood and walked out a week later, taller, and not hungry at all.',
+           'There is an old cherry tree in the deep wood that blooms all year. Like the one in Millbrook, they say.'],
+  },
+};
+const TOWN_BY_ROAD = Object.fromEntries(Object.entries(TOWNS).map(([k, t]) => [t.road, k]));
+
+// What carters haul. kind: deliver (a villager buys from the town) or collect (the town buys from a villager).
+// who: a named villager or a job; stop: where the cart parks; cargo: what sits on the cart; seasons: when it happens.
+const HAUL = [
+  { town: 'ironhollow', kind: 'deliver', what: 'iron bars and coal',     who: 'Gerrit',     stop: 'forge',  cargo: 'ore',     price: [30, 50] },
+  { town: 'ironhollow', kind: 'deliver', what: 'a barrel of salt',       who: 'Nell',       stop: 'market', cargo: 'barrels', price: [8, 14] },
+  { town: 'thornwick',  kind: 'deliver', what: 'sacks of flour',         who: 'Marta',      stop: 'market', cargo: 'sacks',   price: [12, 22] },
+  { town: 'thornwick',  kind: 'deliver', what: 'casks of ale',           who: 'Hilda',      stop: 'tavern', cargo: 'barrels', price: [20, 34] },
+  { town: 'thornwick',  kind: 'deliver', what: 'bolts of dyed cloth',    who: 'Osric',      stop: 'market', cargo: 'crates',  price: [30, 60] },
+  { town: 'highcairn',  kind: 'deliver', what: 'bales of wool',          who: 'Osric',      stop: 'market', cargo: 'sacks',   price: [24, 44] },
+  { town: 'highcairn',  kind: 'deliver', what: 'wheels of hill cheese',  who: 'Hilda',      stop: 'tavern', cargo: 'crates',  price: [10, 20] },
+  { town: 'fernwatch',  kind: 'deliver', what: 'seasoned timber',        who: 'carpenter',  stop: 'home',   cargo: 'logs',    price: [24, 44] },
+  { town: 'fernwatch',  kind: 'deliver', what: 'charcoal',               who: 'Gerrit',     stop: 'forge',  cargo: 'sacks',   price: [14, 26] },
+  { town: 'fernwatch',  kind: 'deliver', what: 'oats and hay',           who: 'Tamsin',     stop: 'stable', cargo: 'hay',     price: [10, 20] },
+  { town: 'thornwick',  kind: 'collect', what: 'the harvest',            who: 'farmer',     stop: 'home',   cargo: 'sacks',   price: [30, 70], seasons: ['summer', 'autumn'] },
+  { town: 'highcairn',  kind: 'collect', what: 'grain',                  who: 'farmer',     stop: 'home',   cargo: 'sacks',   price: [24, 50], seasons: ['autumn'] },
+  { town: 'thornwick',  kind: 'collect', what: 'honey',                  who: 'beekeeper',  stop: 'home',   cargo: 'barrels', price: [12, 24], seasons: ['summer', 'autumn'] },
+  { town: 'thornwick',  kind: 'collect', what: 'fleeces',                who: 'shepherd',   stop: 'home',   cargo: 'sacks',   price: [24, 46], seasons: ['spring', 'summer'] },
+  { town: 'ironhollow', kind: 'collect', what: 'firewood',               who: 'woodcutter', stop: 'home',   cargo: 'logs',    price: [12, 24], seasons: ['autumn', 'winter'] },
+  { town: 'ironhollow', kind: 'collect', what: 'pots and jars',          who: 'potter',     stop: 'home',   cargo: 'crates',  price: [10, 22] },
+  { town: 'thornwick',  kind: 'collect', what: 'linen',                  who: 'weaver',     stop: 'home',   cargo: 'crates',  price: [16, 30] },
+  { town: 'ironhollow', kind: 'collect', what: 'candles',                who: 'chandler',   stop: 'home',   cargo: 'crates',  price: [8, 16],  seasons: ['autumn', 'winter'] },
+  { town: 'highcairn',  kind: 'collect', what: 'hinges, nails and tools', who: 'Gerrit',    stop: 'forge',  cargo: 'ore',     price: [24, 44] },
+  { town: 'fernwatch',  kind: 'collect', what: 'bread and pies',         who: 'Marta',      stop: 'market', cargo: 'crates',  price: [6, 12] },
+  { town: 'thornwick',  kind: 'collect', what: 'apples and pears',       who: 'Old Tom',    stop: 'market', cargo: 'crates',  price: [10, 24], seasons: ['summer', 'autumn'] },
+  { town: 'fernwatch',  kind: 'collect', what: 'remedies and salves',    who: 'healer',     stop: 'home',   cargo: 'crates',  price: [10, 20] },
+];
+
+// Horses the traveler can buy from Tamsin. walk/run: speed; travel: share of the walking time on the road
+const HORSES = {
+  cob:     { label: 'an old cob',       price: 96,  walk: 6,   run: 10.5, travel: 0.7,  colors: [0x8a6a4a, 0x9a8a7a] },
+  pony:    { label: 'a hill pony',      price: 180, walk: 6.5, run: 12.5, travel: 0.55, colors: [0x9a5a2a, 0xb08a5a] },
+  courser: { label: 'a riding courser', price: 480, walk: 7.5, run: 16,   travel: 0.4,  colors: [0x2a2420, 0x7a4a2a] },
+};
+const HORSE_NAMES = ['Clover', 'Bramble', 'Duke', 'Pepper', 'Moss', 'Barley', 'Sorrel', 'Ash', 'Thistle', 'Biscuit', 'Juniper', 'Rook'];
+const HORSE_COLORS = [0x7a4a2a, 0x9a5a2a, 0x2a2420, 0x9a9a94, 0xd8d4c8, 0xb08a5a, 0x5a3a22];
+
+// Riders on the roads. stops: where they may stop (null = straight through)
+const RIDERS = {
+  knight:   { role: 'Knight', title: 'Sir', look: { hat: 'helmet', shirt: 0x3b5a8a, pants: 0x5a5a5a }, speed: 5.5, stops: ['tavern', 'stable', null],
+              lines: ["Stand aside, traveler. ...I jest. Mostly.", 'The roads are safe while the knights of Thornwick ride them. Or so the bishop says.',
+                      "Blue? Of course it is blue. Ah, you're in Millbrook. They look at my tabard like it bites."] },
+  courier:  { role: 'Courier', look: { hat: 'cap', hatColor: 0x8a3b2e, shirt: 0x8a3b2e }, speed: 7.5, stops: [null, null, 'tavern'],
+              lines: ['Letters for the Counting House, the chapel and a very worried mother on the North Road. No time!',
+                      'If the roads are dry I make Ironhollow by nightfall. They are never dry.'] },
+  merchant: { role: 'Traveling Merchant', look: { hat: 'wide', hatColor: 0x6a3a5a, shirt: 0x6a3a5a }, speed: 4.2, stops: ['tavern', 'tavern', null],
+              lines: ['Pepper from the south, needles from the north. Nobody in Millbrook buys pepper. I keep coming anyway.',
+                      'Every town has a secret. Millbrook has more than most, and talks about them less.'] },
+  pilgrim:  { role: 'Pilgrim', look: { hat: 'hood', hatColor: 0x8a7a5a, shirt: 0x8a7a5a, dress: true }, speed: 3.6, stops: ['chapel', 'chapel', null],
+              lines: ['I ride to every chapel of the Light between the hills and the sea. Yours has a good roof, at least.',
+                      'In Highcairn they say the Light took the tower. In Thornwick they say it was something else.'] },
+};
+
 const MONEY_LINES = {
   debt:   ['The Counting House wants its money back. I want a lot of things.', 'Between you and me, I owe more than I own. Don\'t tell my neighbors.'],
   rich:   ['Business is good. Very good, in fact.', 'Some of us planned ahead, traveler. Coin likes people who plan.'],
@@ -1029,6 +1165,24 @@ for (const [dx, dz] of ROADS) {
   road.receiveShadow = true;
   scene.add(road);
 }
+// Past the village the roads go on as cart tracks to the neighboring towns
+const lanePt = (r, t, o = 0) => ({ x: ROADS[r][0] * t - ROADS[r][1] * o, z: ROADS[r][1] * t + ROADS[r][0] * o });
+const ROAD_END = 116; // walk past this and you're on your way to the next town
+ROADS.forEach(([dx, dz], r) => {
+  const track = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 180), mat(0xa58a62, 0, 'ground'));
+  track.rotation.x = -Math.PI / 2;
+  track.rotation.z = Math.atan2(dx, dz);
+  track.position.set(dx * (ROAD_LENGTH + 90), 0.015, dz * (ROAD_LENGTH + 90));
+  track.receiveShadow = true;
+  scene.add(track);
+  // a signpost pointing the way
+  const T = TOWNS[TOWN_BY_ROAD[r]], p = lanePt(r, 112, r === 1 ? -4.6 : 4.6);
+  add(scene, box(0.2, 3, 0.2), 0x5a3d26, p.x, 1.5, p.z);
+  const sign = makeSign(`${T.name} · ${T.hours}h →`, 2.2, 0.45);
+  sign.position.set(p.x, 2.55, p.z);
+  sign.rotation.y = Math.atan2(dx, dz) + Math.PI / 2;
+  scene.add(sign);
+});
 
 // ============================================================
 //  BUILDINGS
@@ -2186,6 +2340,7 @@ function tree(x, z) {
   const c = pick([0x3f8f4a, 0x357a3f, 0x4a9a4a]);
   add(scene, new THREE.ConeGeometry(1.6 * s, 3.2 * s, 7), c, x, 3.1 * s, z).material = mat(c, 0, 'foliage');
 }
+LOTS.push({ minX: 2, maxX: 24, minZ: 103, maxZ: 129 }); // the stables and paddock by the gate
 for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
   const a = rand() * Math.PI * 2, r = 30 + rand() * 110;
   const x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -2212,6 +2367,192 @@ for (let placed = 0, tries = 0; placed < 170 && tries < 4000; tries++) {
 }
 
 // ============================================================
+//  HORSES AND CARTS — models shared by the stable, the traffic and the
+//  traveler's own horse. Everything faces +Z with its feet at y = 0.
+//  bake() merges a model's meshes by material, so a whole cart costs a
+//  handful of draw calls; parts that move (legs, wheels) are kept apart.
+// ============================================================
+function bake(root, keep = []) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), rel = new THREE.Matrix4();
+  const byMat = new Map(), dead = [];
+  const kept = (o) => { for (let p = o; p && p !== root; p = p.parent) if (keep.includes(p)) return true; return false; };
+  root.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material) || kept(o)) return;
+    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+    geo.applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(geo);
+    dead.push(o);
+  });
+  for (const o of dead) o.parent.remove(o);
+  for (const [material, geos] of byMat) {
+    const m = new THREE.Mesh(mergeGeometries(geos), material);
+    m.castShadow = true;
+    root.add(m);
+  }
+  return root;
+}
+
+function horseModel(color, { mane = 0x2a1a10, saddle = false } = {}) {
+  const root = new THREE.Group();
+  add(root, box(0.7, 0.75, 1.9), color, 0, 1.3, 0);                          // barrel
+  add(root, box(0.34, 0.95, 0.42), color, 0, 1.78, 0.98).rotation.x = 0.55;   // neck
+  add(root, box(0.3, 0.34, 0.72), color, 0, 2.12, 1.38);                     // head
+  add(root, box(0.27, 0.22, 0.2), 0x3a2a22, 0, 2.03, 1.72);                  // muzzle
+  for (const sx of [-1, 1]) add(root, box(0.07, 0.18, 0.07), color, sx * 0.09, 2.36, 1.12);
+  add(root, box(0.1, 0.9, 0.16), mane, 0, 1.97, 0.86).rotation.x = 0.55;      // mane
+  add(root, box(0.14, 0.8, 0.16), mane, 0, 1.15, -1.02).rotation.x = 0.35;    // tail
+  if (saddle) {
+    add(root, box(0.8, 0.08, 0.8), 0x7a2e2e, 0, 1.69, 0.05);                 // blanket
+    add(root, box(0.6, 0.12, 0.55), 0x4a2a18, 0, 1.76, 0.05);                // saddle
+  }
+  const legs = [];
+  for (const [x, z] of [[-0.22, 0.68], [0.22, 0.68], [-0.22, -0.68], [0.22, -0.68]]) {
+    const leg = new THREE.Group();
+    leg.position.set(x, 0.95, z);
+    root.add(leg);
+    add(leg, box(0.17, 0.85, 0.19), color, 0, -0.42, 0);
+    add(leg, box(0.2, 0.12, 0.22), 0x2a2220, 0, -0.89, 0.01);                // hoof
+    legs.push(leg);
+  }
+  bake(root, legs);
+  return { root, legs, phase: Math.random() * 6 };
+}
+// Trot: diagonal legs move together. speed in units per second.
+function animateHorse(h, dt, speed) {
+  const amp = Math.min(0.7, speed * 0.11);
+  h.phase += dt * (2 + speed * 1.6);
+  const s = Math.sin(h.phase);
+  h.legs[0].rotation.x = h.legs[3].rotation.x = s * amp;
+  h.legs[1].rotation.x = h.legs[2].rotation.x = -s * amp;
+}
+
+// A cart wheel is one mesh (rim + spokes) so it can spin
+const WHEEL_GEO = (() => {
+  const parts = [new THREE.CylinderGeometry(0.55, 0.55, 0.1, 12).rotateZ(Math.PI / 2),
+                 new THREE.BoxGeometry(0.14, 1.12, 0.12), new THREE.BoxGeometry(0.14, 0.12, 1.12)];
+  return mergeGeometries(parts.map(g => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); return g; }));
+})();
+const CARGO = {
+  sacks:   (g) => { for (const [x, z, y] of [[-0.32, -0.2, 0], [0.32, -0.2, 0], [-0.32, -1.0, 0], [0.32, -1.0, 0], [0, -0.6, 0.32], [0, -1.4, 0.32]]) add(g, box(0.5, 0.34, 0.62), 0xd8c8a0, x, 1.14 + y, z); },
+  crates:  (g) => { for (const [x, z, y] of [[-0.32, -0.25, 0], [0.32, -0.25, 0], [-0.32, -1.1, 0], [0.32, -1.1, 0], [0, -0.7, 0.56]]) add(g, box(0.55, 0.55, 0.55), 0xa57c4b, x, 1.25 + y, z); },
+  barrels: (g) => { for (const [x, z] of [[-0.33, -0.2], [0.33, -0.2], [-0.33, -0.9], [0.33, -0.9], [0, -1.55]]) add(g, cyl(0.27, 0.27, 0.62, 9), WOOD, x, 1.28, z); },
+  logs:    (g) => { const log = new THREE.CylinderGeometry(0.16, 0.16, 2.3, 7).rotateX(Math.PI / 2);
+                    for (const [x, y] of [[-0.45, 0], [-0.15, 0], [0.15, 0], [0.45, 0], [-0.3, 0.28], [0, 0.28], [0.3, 0.28], [0, 0.54]]) add(g, log, 0x7a5a3a, x, 1.14 + y, -0.7); },
+  ore:     (g) => { for (const [x, z, c] of [[-0.3, -0.3, 0x3a3a3a], [0.3, -0.3, 0x5a5a5a], [-0.3, -1.1, 0x5a5a5a], [0.3, -1.1, 0x3a3a3a]]) add(g, box(0.5, 0.3, 0.6), c, x, 1.12, z); },
+  hay:     (g) => { add(g, box(1.3, 0.65, 2.2), 0xd9c27a, 0, 1.3, -0.7); },
+};
+// Returns { root, horse, wheels, cargo }. The horse walks ahead of the cart.
+function cartModel({ covered = false, cargo = null, horseColor = 0x7a4a2a } = {}) {
+  const root = new THREE.Group();
+  add(root, box(1.5, 0.22, 2.5), WOOD, 0, 0.86, -0.7);                       // bed
+  for (const sx of [-1, 1]) add(root, box(0.08, 0.35, 2.5), 0x7a5030, sx * 0.72, 1.12, -0.7);
+  add(root, box(1.5, 0.35, 0.08), 0x7a5030, 0, 1.12, -1.95);
+  add(root, box(1.5, 0.5, 0.08), 0x7a5030, 0, 1.2, 0.55);
+  add(root, box(2.0, 0.1, 0.1), BEAM, 0, 0.55, -0.7);                        // axle
+  for (const sx of [-1, 1]) add(root, box(0.08, 0.08, 2.4), BEAM, sx * 0.42, 0.98, 1.65); // shafts
+  add(root, box(1.3, 0.12, 0.45), BEAM, 0, 1.36, 0.3);                       // bench
+  add(root, box(0.06, 1.0, 0.06), BEAM, 0.74, 1.65, 0.55);                   // lantern pole
+  add(root, box(0.18, 0.24, 0.18), 0xffd27a, 0.74, 2.2, 0.55, 0xffb340);     // lantern (glows at night)
+  if (covered) {
+    const canvas = new THREE.CylinderGeometry(0.82, 0.82, 2.4, 10, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2);
+    add(root, canvas, 0xe8dcc0, 0, 1.05, -0.7);
+    for (const z of [-1.85, 0.45]) add(root, new THREE.TorusGeometry(0.82, 0.05, 4, 10, Math.PI), BEAM, 0, 1.05, z);
+  }
+  const wheels = [-1, 1].map(sx => add(root, WHEEL_GEO, 0x5a3d26, sx * 0.95, 0.55, -0.7));
+  const horse = horseModel(horseColor);
+  horse.root.position.z = 2.25;
+  root.add(horse.root);
+  bake(root, [...wheels, horse.root]);
+  let cargoGroup = null;
+  if (cargo && CARGO[cargo]) {
+    cargoGroup = new THREE.Group();
+    CARGO[cargo](cargoGroup);
+    bake(cargoGroup);
+    root.add(cargoGroup);
+  }
+  return { root, horse, wheels, cargo: cargoGroup };
+}
+// Sitting poses for a humanoid rig: astride a horse, or on a bench / cart edge
+function sitPose(rig, how) {
+  const astride = how === 'astride';
+  const lx = astride ? -0.35 : how === 'edge' ? -0.8 : -1.45;
+  rig.legL.rotation.set(lx, 0, astride ? -0.5 : -0.08);
+  rig.legR.rotation.set(lx, 0, astride ? 0.5 : 0.08);
+  rig.armL.rotation.set(astride ? -0.75 : how === 'drive' ? -0.9 : -0.2, 0, 0);
+  rig.armR.rotation.set(astride ? -0.75 : how === 'drive' ? -0.9 : -0.2, 0, 0);
+  rig.body.position.y = 0;
+  rig.body.scale.set(1, 1, 1);
+}
+
+// --- The stables by the gate (outside the village, east of the South Road) ---
+const STABLE = { w: 10, d: 6, h: 3.2 };
+{
+  const { w, d, h } = STABLE, PLANK = 0x8a6a48;
+  const g = new THREE.Group();
+  g.position.set(15.5, 0, 111.5);
+  g.rotation.y = -Math.PI / 2;            // the open front looks at the road
+  scene.add(g);
+  g.updateMatrixWorld(true);
+  const proxy = [];
+  const solid = (geo, color, x, y, z, collide = true) => {
+    const m = add(g, geo, color, x, y, z);
+    if (collide) addCollider(m);
+    proxy.push(geo.clone().translate(x, y, z));
+    return m;
+  };
+  solid(box(w, h, 0.3), PLANK, 0, h / 2, -d / 2 + 0.15);
+  for (const sx of [-1, 1]) solid(box(0.3, h, d), PLANK, sx * (w / 2 - 0.15), h / 2, 0);
+  for (const x of [-w / 2 + 0.15, -w / 6, w / 6, w / 2 - 0.15]) addCollider(add(g, box(0.3, h, 0.3), BEAM, x, h / 2, d / 2 - 0.15));
+  add(g, box(w, 0.4, 0.3), BEAM, 0, h - 0.2, d / 2 - 0.15);
+  for (const sx of [-1, 1]) {
+    addCollider(add(g, box(0.15, 1.6, d - 0.6), PLANK, sx * w / 6, 0.8, -0.15));              // stall walls
+    addCollider(add(g, box(w / 3 - 0.35, 1.25, 0.12), DOOR, sx * w / 3, 0.63, d / 2 - 0.1)); // half doors
+    const hm = horseModel(HORSE_COLORS[sx < 0 ? 2 : 4]);                                       // a head over each door
+    hm.root.position.set(sx * w / 3, 0, d / 2 - 1.55);
+    hm.root.rotation.y = sx * 0.15;
+    g.add(hm.root);
+  }
+  for (const y of [0.25, 0.75]) add(g, box(1.3, 0.5, 0.85), 0xd9c27a, 0, y, -d / 2 + 0.9); // hay in the middle bay
+  pitchedRoof(g, 0, 0, 'x', w, d, h, d * 0.42, 0x6e4b3a, PLANK, proxy);
+  const sign = makeSign('Millbrook Stables', 3.2, 0.6);
+  sign.position.set(0, h - 0.75, d / 2 + 0.05);
+  g.add(sign);
+  addCollider(add(g, box(1.8, 0.45, 0.5), WOOD, w / 3, 0.22, d / 2 + 1.2));   // water trough
+  add(g, box(1.6, 0.05, 0.35), 0x6a8aa0, w / 3, 0.46, d / 2 + 1.2);
+  for (const x of [-4.4, -2.2]) addCollider(add(g, box(0.15, 1.1, 0.15), BEAM, x, 0.55, d / 2 + 2.4)); // hitching rail
+  add(g, box(2.4, 0.1, 0.1), BEAM, -3.3, 1.0, d / 2 + 2.4);
+  const proxyMesh = new THREE.Mesh(mergeGeometries(proxy.map(geo => {
+    const q = geo.index ? geo.toNonIndexed() : geo;
+    for (const k of Object.keys(q.attributes)) if (k !== 'position') q.deleteAttribute(k);
+    return q;
+  })));
+  proxyMesh.visible = false;
+  g.add(proxyMesh);
+  camBlockers.push(proxyMesh);
+  SPOTS.stable = spotFrom(g, 1.6, d / 2 + 1.4);
+  const t = spotFrom(g, -3.3, d / 2 + 1.7);
+  STABLE.tether = { x: t.x, z: t.z, rot: Math.PI };          // where a bought horse waits for its rider
+
+  // the paddock, with a few horses for sale grazing
+  const [x0, x1, z0, z1] = [12, 21.5, 118.5, 127];
+  for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x0, z1, x1, z1], [x0, z0, x0, z1], [x1, z0, x1, z1]]) boundary(scene, ax, az, bx, bz, false, WOOD);
+  for (const [hx, hz] of [[22.8, 116.5], [23.2, 119]]) addCollider(add(scene, cyl(0.9, 1.0, 1.3, 10), 0xd9c27a, hx, 0.65, hz)); // hay bales
+  const bounds = { minX: x0 + 1.2, maxX: x1 - 1.2, minZ: z0 + 1.2, maxZ: z1 - 1.2 };
+  [0x9a5a2a, 0x2a2420, 0xb08a5a].forEach((c, i) => {
+    const hm = horseModel(c);
+    bake(hm.root);
+    hm.root.userData.dynamic = true;
+    const x = between(bounds.minX, bounds.maxX), z = bounds.minZ + i * 2.5;
+    hm.root.position.set(x, 0, z);
+    scene.add(hm.root);
+    animals.push({ type: 'horse', root: hm.root, x, z, bounds, speed: 1.1, hop: false, target: null, wait: i * 2, phase: i * 2, moving: false });
+  });
+}
+
+// ============================================================
 //  PLACES — where people go during the day. Each place knows how to walk
 //  from it to a road (path + road + t = distance along the road).
 // ============================================================
@@ -2233,7 +2574,9 @@ const SPOT_ACCESS = {
   chapel: { path: [pt(26.5, -15)], road: 2, t: 26.5 },
   well:   { path: [], road: 1, t: 3 },
   bank:   { path: [pt(9.9, -18.4), pt(4, -18.4)], road: 0, t: 18.4 },
+  stable: { path: [pt(4.5, SPOTS.stable.z)], road: 1, t: SPOTS.stable.z },
 };
+const STABLE_INSIDE = { kind: 'inside', x: 13.6, z: 111.5, path: [pt(13.6, 111.5), pt(4.5, 111.5)], road: 1, t: 111.5 };
 function plazaAccess(x, z) { // market stalls: step outward, then to the nearest road
   const r = Math.hypot(x, z);
   const road = Math.abs(x) >= Math.abs(z) ? (x > 0 ? 2 : 3) : (z > 0 ? 1 : 0);
@@ -2252,7 +2595,7 @@ for (const def of NPCS) {
     work = { kind: 'wander', x: c.x, z: c.z, radius: def.radius, path: [c, ...a.path.map(([x, z]) => pt(x, z))], road: ROAD_IDS[a.road], t: a.t };
   }
   const home = def.spot === 'tavern' ? TAVERN_INSIDE : def.spot === 'chapel' ? CHAPEL_INSIDE
-             : def.spot === 'bank' ? BANK_INSIDE : pick(HOUSES).inside;
+             : def.spot === 'bank' ? BANK_INSIDE : def.spot === 'stable' ? STABLE_INSIDE : pick(HOUSES).inside;
   def.places = { work, home };
 }
 
@@ -2271,7 +2614,7 @@ function mergeStatic() {
       if (c.userData.dynamic) continue;
       if (c.isMesh && !c.isInstancedMesh && c.visible && !keep.has(c) && !Array.isArray(c.material) && c.children.length === 0) {
         let geo = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
-        for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+        for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name); // no textures here: uv not needed
         geo.applyMatrix4(c.matrixWorld);
         if (!byMat.has(c.material)) byMat.set(c.material, []);
         byMat.get(c.material).push(geo);
@@ -2817,6 +3160,8 @@ const TREASURY = makeAccount('Village Treasury', 'Paid by taxes', { kind: 'insti
 const CHAPEL   = makeAccount('Chapel of the Light', 'Alms and tithes', { kind: 'institution', purse: 600 });
 const BANK     = makeAccount('Millbrook Counting House', 'The bank', { kind: 'institution', purse: 12000 });
 const INSTITUTIONS = { treasury: TREASURY, chapel: CHAPEL, bank: BANK };
+// the neighboring towns trade with Millbrook through the carters (their purses are the town's merchants)
+for (const T of Object.values(TOWNS)) T.acc = makeAccount(T.name, T.kind, { kind: 'institution', town: true, purse: 20000 });
 const PLAYER_ACC = makeAccount('You', 'Traveler', { kind: 'player', purse: 42, hasAccount: false });
 
 function addLog(acc, text, amount) {
@@ -2923,6 +3268,7 @@ for (const def of NPCS) {
   acc.home = def.spot === 'tavern' ? { type: 'lives', where: 'above The Sleepy Boar' }
            : def.spot === 'chapel' ? { type: 'lives', where: 'in the chapel' }
            : def.spot === 'bank' ? { type: 'lives', where: 'behind the Counting House' }
+           : def.spot === 'stable' ? { type: 'lives', where: 'in the loft above the stables' }
            : { type: 'lodges', where: 'in a room on the ' + epick(ROAD_NAMES) };
   def.account = acc;
 }
@@ -3027,6 +3373,7 @@ function endOfDay(dayIndex) {
     if (cold && acc.home?.type !== 'shares' && erand() < 0.8) buy(acc, 'firewood');
     if (erand() < (c.season === 'winter' ? 0.6 : 0.2)) buy(acc, 'candles');
     if (erand() < 0.1) buy(acc, 'honey');
+    if (acc.animals.horse && erand() < 0.35) buy(acc, 'oats', acc.animals.horse);
     if (erand() < 0.02) buy(acc, 'boots');
     if (erand() < 0.025) buy(acc, 'cloth');
     if (erand() < 0.03) buy(acc, 'linen');
@@ -3437,7 +3784,7 @@ function advanceDialogue() {
   if (dialogue.index >= dialogue.lines.length) endDialogue();
 }
 function endDialogue() {
-  if (dialogue.npc) dialogue.npc.wait = 1;
+  if (dialogue.npc && !dialogue.npc.isVehicle) dialogue.npc.wait = 1;
   dialogue.npc = null;
   dlgEl.style.display = 'none';
   hideChoices();
@@ -3458,9 +3805,10 @@ function updateDialogue(dt) {
 
 function nearestNPC() {
   let best = null, bestDist = CFG.talkRange;
-  for (const n of npcs) {
+  if (player.onCart) return null;
+  for (const n of actors()) {
     if (!isVisible(n)) continue;
-    const d = Math.hypot(player.pos.x - n.pos.x, player.pos.z - n.pos.z);
+    const d = Math.hypot(player.pos.x - n.pos.x, player.pos.z - n.pos.z) - (n.isVehicle ? 1.2 : 0);
     if (d < bestDist) { best = n; bestDist = d; }
   }
   return best;
@@ -3477,6 +3825,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat) interact();
   if (e.code === 'KeyT' && !e.repeat) gameTime.fast = !gameTime.fast;
   if (e.code === 'KeyL' && !e.repeat) toggleLedger();
+  if (e.code === 'KeyH' && !e.repeat) toggleHorse();
+  if (travel.town && /^Digit[1-9]$/.test(e.code)) townChoose(+e.code.slice(5) - 1);
   if (e.code === 'Escape' && ledgerEl.classList.contains('open')) toggleLedger();
   if (/^Digit[1-9]$/.test(e.code) && dialogue.choicesShown) choose(+e.code.slice(5) - 1);
 });
@@ -3509,8 +3859,13 @@ const knobEl = document.getElementById('joy-knob');
 const talkBtn = document.getElementById('btn-talk');
 
 function interact() {
+  if (travel.town) return;
   if (dialogue.npc) advanceDialogue();
   else if (nearby) startDialogue(nearby);
+  else {
+    const town = roadEnd();
+    if (town) goToTown(town, myHorse.state === 'ridden' ? 'horse' : 'foot');
+  }
 }
 
 if (isTouch) {
@@ -3576,7 +3931,9 @@ if (isTouch) {
 const moveDir = new THREE.Vector3();
 
 function updatePlayer(dt, time) {
+  if (player.onCart) { rideCart(); return; }
   const talking = !!dialogue.npc;
+  const H = myHorse.state === 'ridden' ? HORSES[myHorse.owned.breed] : null;
 
   // --- movement direction relative to the camera ---
   const forward = talking ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
@@ -3586,7 +3943,7 @@ function updatePlayer(dt, time) {
   if (moveDir.lengthSq() > 0) moveDir.normalize();
 
   const running = keys.ShiftLeft || keys.ShiftRight || Math.hypot(joy.x, joy.y) > 0.95; // joystick pushed all the way = run
-  const targetSpeed = running ? CFG.runSpeed : CFG.walkSpeed;
+  const targetSpeed = running ? (H?.run ?? CFG.runSpeed) : (H?.walk ?? CFG.walkSpeed);
   const k = 1 - Math.exp(-(player.grounded ? CFG.groundAccel : CFG.airAccel) * dt);
   player.vel.x += (moveDir.x * targetSpeed - player.vel.x) * k;
   player.vel.z += (moveDir.z * targetSpeed - player.vel.z) * k;
@@ -3627,9 +3984,28 @@ function updatePlayer(dt, time) {
     }
   }
 
+  // --- don't walk through carts and horses either ---
+  for (const v of traffic) {
+    const sh = Math.sin(v.heading), ch = Math.cos(v.heading);
+    for (const [lz, r] of v.type === 'rider' ? [[0.3, 1.0]] : [[2.4, 0.9], [-0.7, 1.15]]) {
+      const cx = v.pos.x + sh * lz, cz = v.pos.z + ch * lz, dx = player.pos.x - cx, dz = player.pos.z - cz;
+      const min = player.radius + r, dSq = dx * dx + dz * dz;
+      if (dSq < min * min && dSq > 1e-6 && player.pos.y < 1.6) {
+        const d = Math.sqrt(dSq);
+        player.pos.x += dx / d * (min - d);
+        player.pos.z += dz / d * (min - d);
+      }
+    }
+  }
+
   if (player.pos.y < -30) { player.pos.set(0, 5, GATE_Z + 8); player.vel.set(0, 0, 0); }
-  player.rig.root.position.copy(player.pos);
-  animateRig(player, dt, time);
+  if (H) { // in the saddle: the horse is drawn under you (see updateMyHorse)
+    player.rig.root.position.set(player.pos.x, player.pos.y + 0.98, player.pos.z);
+    sitPose(player.rig, 'astride');
+  } else {
+    player.rig.root.position.copy(player.pos);
+    animateRig(player, dt, time);
+  }
 }
 
 // ============================================================
@@ -3640,7 +4016,7 @@ const camDir = new THREE.Vector3();
 const camRay = new THREE.Raycaster();
 
 function updateCamera(dt) {
-  camTarget.set(player.pos.x, player.pos.y + 1.5, player.pos.z);
+  camTarget.set(player.pos.x, player.pos.y + 1.5 + (myHorse.state === 'ridden' ? 1 : 0) + (player.onCart ? 0.8 : 0), player.pos.z);
   const cp = Math.cos(pitch);
   camDir.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
 
@@ -3676,9 +4052,10 @@ function updateUI() {
   const pText = `👛 ${money(P.purse)}${P.hasAccount ? ' · 🏦 ' + money(P.bank) : ''}${P.debt ? ' · owe ' + money(P.debt) : ''}`;
   if (pText !== lastPurseText) { purseEl.textContent = pText; lastPurseText = pText; }
 
-  const labelled = new Set(npcs.filter(isVisible)
+  const all = actors();
+  const labelled = new Set(all.filter(isVisible)
     .map(n => [n, player.pos.distanceTo(n.pos)]).sort((a, b) => a[1] - b[1]).slice(0, MAX_LABELS).map(([n]) => n));
-  for (const n of npcs) {
+  for (const n of all) {
     const dist = player.pos.distanceTo(n.pos);
     tmp.set(n.pos.x, n.pos.y + n.height + 0.35, n.pos.z).project(camera);
     if (!labelled.has(n) || dist > CFG.labelRange || tmp.z > 1) { n.label.style.display = 'none'; continue; }
@@ -3688,12 +4065,20 @@ function updateUI() {
     n.label.style.opacity = Math.min(1, (CFG.labelRange - dist) / 4);
   }
 
-  nearby = dialogue.npc ? null : nearestNPC();
-  if (nearby) {
-    promptEl.innerHTML = `${isTouch ? '' : '<b>[E]</b> '}Talk to ${nearby.def.name}`;
-    promptEl.style.display = 'block';
-  } else promptEl.style.display = 'none';
-  talkBtn.classList.toggle('active', !!(nearby || dialogue.npc));
+  nearby = dialogue.npc || travel.town ? null : nearestNPC();
+  const away = !nearby && !dialogue.npc ? roadEnd() : null;
+  const nearHorse = !nearby && myHorse.owned && myHorse.state === 'idle' && !player.onCart &&
+                    Math.hypot(player.pos.x - myHorse.x, player.pos.z - myHorse.z) < 3.2;
+  const key = (k) => isTouch ? '' : `<b>[${k}]</b> `;
+  let prompt = '';
+  if (nearby) prompt = `${key('E')}Talk to ${nearby.def.name}`;
+  else if (away) {
+    const how = myHorse.state === 'ridden' ? 'horse' : 'foot';
+    prompt = `${key('E')}Travel to ${TOWNS[away].name} (about ${Math.round(travelHours(away, how))} hours ${how === 'horse' ? 'in the saddle' : 'on foot'})`;
+  } else if (nearHorse) prompt = `${isTouch ? '🐎 ' : '<b>[H]</b> '}Ride ${myHorse.owned.name}`;
+  else if (player.onCart && !dialogue.npc) prompt = `${isTouch ? 'Jump' : '<b>[Space]</b>'} to hop off the cart`;
+  if (prompt) { promptEl.innerHTML = prompt; promptEl.style.display = 'block'; } else promptEl.style.display = 'none';
+  talkBtn.classList.toggle('active', !!(nearby || dialogue.npc || away));
 }
 
 
@@ -3770,6 +4155,11 @@ function choicesFor(n) {
       else if (P.purse > 0) opt(`Repay the loan (owe ${money(P.debt)})`, 'repay');
     }
   }
+  if (n.placeKey === 'work' && d.name === 'Tamsin') {
+    if (!myHorse.owned) for (const [k, H] of Object.entries(HORSES)) out.push({ label: `Buy ${H.label} (${money(H.price)})`, run: () => buyHorse(n, k) });
+    else out.push({ label: `Sell ${myHorse.owned.name} back (${money(HORSES[myHorse.owned.breed].price / 2)})`, run: () => sellHorse(n) });
+  }
+  if (n.isVehicle) out.push(...vehicleChoices(n));
   if (out.length) out.push({ label: 'Leave', run: null });
   return out;
 }
@@ -3828,7 +4218,7 @@ function sheetHTML(a) {
   const errand = a.errand ? `needs the Counting House today (${a.errand})` : '';
   let html = `<h3>${a.name} <small>${a.role}${tier}</small></h3>
     <div class="coins"><span>👛 Purse <b>${money(a.purse)}</b></span>`;
-  if (a.kind !== 'youth' && (a.kind !== 'player' || a.hasAccount)) html += `<span>🏦 Bank <b>${money(a.bank)}</b></span>`;
+  if (a.kind !== 'youth' && !a.town && (a.kind !== 'player' || a.hasAccount)) html += `<span>🏦 Bank <b>${money(a.bank)}</b></span>`;
   if (a.debt) html += `<span class="neg">Debt <b>${money(a.debt)}</b></span>`;
   if (a.kind !== 'institution') html += `<span>Worth <b>${money(netWorth(a))}</b></span>`;
   html += '</div>';
@@ -3854,7 +4244,7 @@ function renderLedger() {
   const sorted = [...ACCOUNTS].sort((a, b) => (b.kind === 'player') - (a.kind === 'player') || netWorth(b) - netWorth(a));
   ledgerList.innerHTML = '<table><tr><th>Name</th><th>Purse</th><th>Bank</th><th>Debt</th><th>Worth</th></tr>' + sorted.map(a =>
     `<tr data-i="${ACCOUNTS.indexOf(a)}" class="${a === ledgerSel ? 'sel' : ''}"><td>${a.name}<small>${a.role}</small></td><td>${money(a.purse)}</td>
-     <td>${a.kind === 'youth' || (a.kind === 'player' && !a.hasAccount) ? '' : money(a.bank)}</td><td class="neg">${a.debt ? money(a.debt) : ''}</td>
+     <td>${a.kind === 'youth' || a.town || (a.kind === 'player' && !a.hasAccount) ? '' : money(a.bank)}</td><td class="neg">${a.debt ? money(a.debt) : ''}</td>
      <td>${a.kind === 'institution' ? '' : money(netWorth(a))}</td></tr>`).join('') + '</table>';
 }
 ledgerList.addEventListener('click', (e) => {
@@ -3880,15 +4270,551 @@ document.getElementById('btn-ledger').addEventListener('touchstart', (e) => { e.
 for (const n of npcs) if (n.def.account) { n.account = n.def.account; n.account.npc = n; n.errand = n.account.errand; }
 
 // ============================================================
+//  TRAFFIC — carters and riders on the four roads. Carts come from the
+//  neighboring towns to deliver or collect goods (real coin changes hands,
+//  see the ledger), riders pass through or stop at the inn, the chapel or
+//  the stables, and a coach waits in the square every morning and
+//  afternoon. Carters take the traveler to their town for a few coppers.
+//  Traffic uses Math.random, so it never changes the village layout.
+// ============================================================
+const traffic = [];
+const MAX_TRAFFIC = 7, WELL_RING = 8.5;
+const anyOf = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const randIn = (a, b) => a + Math.random() * (b - a);
+const accOf = (name) => ACCOUNTS.find(a => a.name === name && a.kind === 'person');
+const roadAngle = (r) => Math.atan2(ROADS[r][0], ROADS[r][1]);
+const absHour = () => gameTime.day * 24 + gameTime.hour;
+const actors = () => traffic.length ? npcs.concat(traffic) : npcs;
+
+// Points around the well, from road a to road b, always turning the same way (a roundabout)
+function aroundWell(a, b) {
+  let steps = Math.round((((roadAngle(a) - roadAngle(b)) / (Math.PI / 4)) % 8 + 8) % 8);
+  if (steps === 0) steps = 8; // same road: all the way round
+  const pts = [];
+  for (let k = 1; k < steps; k++) {
+    const ang = roadAngle(a) - k * Math.PI / 4;
+    pts.push({ x: Math.sin(ang) * WELL_RING, z: Math.cos(ang) * WELL_RING });
+  }
+  return pts;
+}
+// Where a cart parks: road, distance along it and side (o > 0 or < 0)
+function stopFor(kind, arrival, house) {
+  switch (kind) {
+    case 'forge':  return { road: 2, t: 22, o: 1.8 };
+    case 'tavern': return { road: 3, t: 22.5, o: 1.8 };
+    case 'chapel': return { road: 2, t: 27, o: -1.8 };
+    case 'stable': return { road: 1, t: 111.5, o: -1.9 };
+    case 'market': return { road: arrival, t: 15.5, o: 1.6 };
+    case 'home': {
+      const [dx, dz] = ROADS[house.road];
+      const side = Math.sign((house.gate.x - dx * house.t) * -dz + (house.gate.z - dz * house.t) * dx) || 1;
+      return { road: house.road, t: house.t, o: side * 1.9 };
+    }
+  }
+  return null;
+}
+function freeStop(stop) { // queue behind whoever is already parked there
+  for (let i = 0; i < 4; i++) {
+    const taken = traffic.some(v => v.stop && v.state !== 'leaving' && v.stop.road === stop.road &&
+                                    Math.sign(v.stop.o) === Math.sign(stop.o) && Math.abs(v.stop.t - stop.t) < 5.5);
+    if (!taken) break;
+    stop.t += 5.5;
+  }
+  return stop;
+}
+function arrivalRoute(A, stop) {
+  const pts = [lanePt(A, 160, 1.4)];
+  if (stop.road === A) pts.push(lanePt(A, stop.t + 6, 1.4));
+  else {
+    pts.push(lanePt(A, 16, 1.4), ...aroundWell(A, stop.road), lanePt(stop.road, 16, -1.4));
+    if (stop.t > 22) pts.push(lanePt(stop.road, stop.t - 6, -1.4));
+  }
+  pts.push(lanePt(stop.road, stop.t, stop.o));
+  return pts;
+}
+// From a stop (road r at t, facing the square if inbound) to the far end of road E
+function exitRoute(r, t, inbound, E) {
+  const pts = [];
+  if (inbound) {
+    if (E === r && t > 30) pts.push(lanePt(r, t - 4.5, 0), lanePt(r, t - 2.5, -1.4)); // turn round in the road
+    else {
+      if (t > 17) pts.push(lanePt(r, 16, 1.4));
+      pts.push(...aroundWell(r, E), lanePt(E, 16, -1.4));
+    }
+  } else if (E !== r) {
+    pts.push(lanePt(r, t + 4.5, 0), lanePt(r, t + 2.5, 1.4), lanePt(r, 16, 1.4), ...aroundWell(r, E), lanePt(E, 16, -1.4));
+  }
+  pts.push(lanePt(E, 175, -1.4));
+  return pts;
+}
+
+// A job for a carter from `town`: who buys or sells what, and where the cart parks
+function chooseHaul(town, kind = null) {
+  const season = gameTime.cal.season, options = [];
+  for (const H of HAUL) {
+    if ((town && H.town !== town) || (kind && H.kind !== kind) || (H.seasons && !H.seasons.includes(season))) continue;
+    let acc = null, house = null;
+    if (H.stop === 'home') {
+      const cands = [];
+      for (const { h, house: hs } of HOUSEHOLDS) for (const p of h.members) {
+        if (p.profession === H.who && !p.retired && p.account) cands.push([p.account, hs]);
+      }
+      if (!cands.length) continue;
+      [acc, house] = anyOf(cands);
+    } else if (!(acc = accOf(H.who))) continue;
+    options.push({ ...H, acc, house });
+  }
+  return options.length ? anyOf(options) : null;
+}
+
+function personLook(extra = {}) {
+  return { skin: anyOf(SKIN_TONES), hair: anyOf(HAIR_COLORS), shirt: anyOf([0x6a5a3a, 0x5a6a4a, 0x7a4a3a, 0x4a4a5a, 0x8a7a5a]),
+           pants: anyOf([0x3a3a3a, 0x4a3a2a, 0x2d2d3a]), beard: Math.random() < 0.4 ? 0x3a2a1a : undefined, ...extra };
+}
+const CARGO_WORDS = { sacks: 'sacks', crates: 'crates', barrels: 'barrels', logs: 'logs', ore: 'iron', hay: 'hay' };
+
+// type: 'cart' | 'coach' | 'rider'. Returns the new vehicle (also an actor you can talk to).
+function spawnVehicle({ type, town, haul = null, rider = null, stopKind = null, exit = null, startT = 0, departAt = 0 }) {
+  const T = TOWNS[town], A = T.road;
+  const stop = stopKind ? freeStop(stopFor(stopKind, A, haul?.house)) : null;
+  const v = { isVehicle: true, type, town, T, haul, stop, stopKind, exit: exit ?? A, inbound: stop ? stop.road === A : true,
+              heading: 0, cur: 0, state: stop ? 'arriving' : 'leaving', wait: 0, departAt, paid: false, helped: false,
+              hidden: false, hideTimer: 0, talkCount: 0, passenger: false, radius: 1.2, height: type === 'rider' ? 3.0 : 2.5,
+              wheels: [], cargo: null, account: T.acc, speed: type === 'rider' ? RIDERS[rider].speed : type === 'coach' ? 4.6 : 4.2 };
+  const root = new THREE.Group();
+  root.userData.dynamic = true;
+  const sex = Math.random() < (type === 'rider' ? 0.7 : 0.8) ? 'm' : 'f', first = anyOf(FIRST_NAMES[sex]);
+  if (type === 'rider') {
+    const R = RIDERS[rider], horse = horseModel(anyOf(HORSE_COLORS), { saddle: true });
+    const rig = createHumanoid(personLook({ ...R.look, beard: sex === 'm' && Math.random() < 0.5 ? 0x3a2a1a : undefined }));
+    rig.root.position.set(0, 0.98, 0.05);
+    sitPose(rig, 'astride');
+    horse.root.add(rig.root);
+    bake(horse.root, horse.legs);
+    root.add(horse.root);
+    v.horse = horse;
+    v.def = { name: R.title && sex === 'm' ? `${R.title} ${first}` : `${first} of ${T.name}`, role: `${R.role} · ${T.name}`,
+              dialogue: [[anyOf(R.lines), `News from ${T.name}: ${anyOf(T.news)}`], [anyOf(R.lines)]] };
+  } else {
+    const m = cartModel({ covered: type === 'coach', cargo: haul?.cargo, horseColor: anyOf(HORSE_COLORS) });
+    const rig = createHumanoid(personLook(type === 'coach' ? { hat: 'cap', hatColor: 0x3a2a1a } : Math.random() < 0.5 ? { hat: 'wide', hatColor: 0x8a6a3a } : {}));
+    rig.root.position.set(0, 0.62, 0.3);
+    sitPose(rig, 'drive');
+    m.root.add(rig.root);
+    bake(m.root, [...m.wheels, m.horse.root, ...(m.cargo ? [m.cargo] : [])]);
+    root.add(m.root);
+    Object.assign(v, { horse: m.horse, wheels: m.wheels, cargo: m.cargo });
+    if (m.cargo) m.cargo.visible = haul.kind === 'deliver';
+    if (type === 'coach') {
+      const hh = String(Math.floor(departAt % 24)).padStart(2, '0');
+      v.def = { name: `${first} the Coachman`, role: `${T.name} Coach`,
+                dialogue: [[`The ${T.name} coach. We leave the square at ${hh}:00 sharp. Well. Sharp-ish.`,
+                            `News from ${T.name}: ${anyOf(T.news)}`, `A seat is ${money(T.fare)}. Mail rides free, passengers don't.`],
+                           [`${money(T.fare)} to ${T.name}. Climb aboard or wave goodbye.`]] };
+    } else {
+      const who = haul.acc.name;
+      v.def = { name: `${first} the Carter`, role: `Carter · ${T.name}`,
+                dialogue: [[haul.kind === 'deliver' ? `${cap(haul.what)} for ${who}, all the way from ${T.name}.`
+                                                    : `I've come for ${who}'s ${haul.what}. ${T.name} pays well for it.`,
+                            `News from ${T.name}: ${anyOf(T.news)}`,
+                            `I head back to ${T.name} when I'm done. There's room on the back for ${money(T.fare)}, if you want it.`],
+                           [`Back to ${T.name} soon. ${money(T.fare)} and you can ride along.`]] };
+    }
+  }
+  scene.add(root);
+  v.root = root;
+  v.route = stop ? arrivalRoute(A, stop) : [lanePt(A, 160, 1.4), ...exitRoute(A, 160, true, v.exit)];
+  const start = v.route.shift();
+  if (startT && Math.hypot(v.route[0].x, v.route[0].z) < startT - 4) Object.assign(start, lanePt(A, startT, 1.4));
+  v.pos = new THREE.Vector3(start.x, 0, start.z);
+  v.heading = Math.atan2(v.route[0].x - start.x, v.route[0].z - start.z);
+  root.position.copy(v.pos);
+  root.rotation.y = v.heading;
+  v.label = document.createElement('div');
+  v.label.innerHTML = `${v.def.name}<small>${v.def.role}</small>`;
+  labelsEl.appendChild(v.label);
+  traffic.push(v);
+  return v;
+}
+
+function spawnCarter(opts = {}) {
+  const town = opts.town ?? anyOf(Object.keys(TOWNS)), haul = opts.haul ?? chooseHaul(town, opts.kind);
+  if (!haul) return null;
+  return spawnVehicle({ type: 'cart', town, haul, stopKind: haul.stop, ...opts });
+}
+function spawnRider(opts = {}) {
+  const town = anyOf(Object.keys(TOWNS)), rider = anyOf(['knight', 'courier', 'courier', 'merchant', 'merchant', 'pilgrim']);
+  const stopKind = anyOf(RIDERS[rider].stops), A = TOWNS[town].road;
+  const exit = stopKind && Math.random() < 0.5 ? A : anyOf([0, 1, 2, 3].filter(r => r !== A));
+  return spawnVehicle({ type: 'rider', town, rider, stopKind, exit, ...opts });
+}
+function spawnCoach(leaveHour) {
+  const keys = Object.keys(TOWNS), town = keys[(gameTime.day * 2 + (leaveHour > 12 ? 1 : 0)) % keys.length];
+  return spawnVehicle({ type: 'coach', town, stopKind: 'market', departAt: gameTime.day * 24 + leaveHour });
+}
+
+// --- what happens when a vehicle reaches its stop, and when it leaves ---
+function vehicleArrived(v) {
+  v.state = 'stopped';
+  v.wait = randIn(35, 65);
+  const H = v.haul, T = v.T;
+  if (H) {
+    const price = Math.round(randIn(...H.price));
+    v.paid = H.kind === 'deliver' ? pay(H.acc, T.acc, price, `${cap(H.what)} from ${T.name}`)
+                                  : pay(T.acc, H.acc, price, `${cap(H.what)} sold to ${T.name}`);
+    if (H.kind === 'deliver' && !v.paid) v.def.dialogue[0].unshift(`${H.acc.name} can't pay for the ${CARGO_WORDS[H.cargo]}. Back to ${T.name} they go, then.`);
+  } else if (v.type === 'rider' && v.stop) {
+    const where = v.stopKind;
+    if (where === 'tavern') pay(T.acc, accOf('Hilda'), Math.round(randIn(2, 6)), 'A meal and a mug for a rider');
+    if (where === 'stable') pay(T.acc, accOf('Tamsin'), Math.round(randIn(2, 4)), 'Oats and a rub-down for a horse');
+    if (where === 'chapel') pay(T.acc, CHAPEL, Math.round(randIn(1, 3)), 'Alms from a traveler');
+  }
+  if (v.passenger) releasePlayer(v);
+}
+function vehicleDepart(v) {
+  v.state = 'leaving';
+  if (v.cargo && v.haul) v.cargo.visible = v.haul.kind === 'collect' ? v.paid : !v.paid; // what it took, or what nobody bought
+  v.route = exitRoute(v.stop.road, v.stop.t, v.inbound, v.exit);
+}
+function despawn(v) {
+  if (dialogue.npc === v) endDialogue();
+  scene.remove(v.root);
+  v.root.traverse(o => { if (o.isMesh && o.geometry !== WHEEL_GEO) o.geometry.dispose(); });
+  v.label.remove();
+}
+
+function updateVehicle(v, dt) {
+  const boost = gameTime.fast ? 3 : 1, talking = dialogue.npc === v;
+  if (v.state === 'stopped' && !talking) {
+    if (v.type === 'coach' ? absHour() >= v.departAt : (v.wait -= dt * boost) <= 0) vehicleDepart(v);
+  }
+  let target = 0;
+  if (v.state !== 'stopped' && v.route.length && !talking) {
+    const wp = v.route[0], dx = wp.x - v.pos.x, dz = wp.z - v.pos.z, dist = Math.hypot(dx, dz);
+    const parking = v.route.length === 1 && v.state === 'arriving';
+    if (dist < (parking ? 0.4 : 1.6)) {
+      v.route.shift();
+      if (!v.route.length) { if (v.state === 'arriving') vehicleArrived(v); else v.done = true; }
+    } else {
+      let diff = Math.atan2(dx, dz) - v.heading;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      v.heading += THREE.MathUtils.clamp(diff, -2.2 * dt * boost, 2.2 * dt * boost);
+      target = v.speed * boost * Math.max(0.3, Math.cos(diff)) * (parking ? Math.min(1, dist / 4 + 0.2) : 1);
+      // don't run the traveler over
+      const px = player.pos.x - v.pos.x, pz = player.pos.z - v.pos.z, sh = Math.sin(v.heading), ch = Math.cos(v.heading);
+      const ahead = px * sh + pz * ch, side = Math.abs(px * ch - pz * sh);
+      if (!player.onCart && !travel.town && ahead > 0 && ahead < (v.type === 'rider' ? 3.2 : 5.2) && side < 1.5) target = 0;
+    }
+  }
+  v.cur += (target - v.cur) * Math.min(1, dt * 3);
+  v.pos.x += Math.sin(v.heading) * v.cur * dt;
+  v.pos.z += Math.cos(v.heading) * v.cur * dt;
+  v.root.position.copy(v.pos);
+  v.root.rotation.y = v.heading;
+  for (const w of v.wheels) w.rotation.x += v.cur * dt / 0.55;
+  animateHorse(v.horse, dt, v.cur);
+}
+
+// How busy the roads are (vehicles per game hour)
+function trafficRates() {
+  const h = gameTime.hour, c = gameTime.cal, w = climate;
+  let carts = h >= 6 && h < 18 ? 0.9 : 0;
+  let riders = h >= 6 && h < 19 ? 0.55 : h >= 19 && h < 22 ? 0.25 : 0.08;
+  if (c.restDay) carts *= 0.25;                    // no trading on Lightsday
+  if (c.festival) riders *= 2;                     // folk ride in for the festival
+  const weather = w.weather === 'storm' && w.rain > 0.5 ? 0.15 : w.rain > 0.35 || w.snow > 0.45 ? 0.55 : 1;
+  const snow = w.snowCover > 0.6 ? 0.5 : 1;
+  return [carts * weather * snow, riders * weather * snow];
+}
+let trafficHour = gameTime.hour - 0.01;
+function updateTraffic(dt) {
+  if (!travel.town) {
+    const gh = dt * 24 / (CFG.dayLengthMinutes * 60) * (gameTime.fast ? CFG.fastForward : 1);
+    const [carts, riders] = trafficRates(), room = traffic.length < MAX_TRAFFIC;
+    if (room && Math.random() < carts * gh) spawnCarter();
+    else if (room && Math.random() < riders * gh) spawnRider();
+    const h = gameTime.hour, storm = climate.weather === 'storm' && climate.rain > 0.5;
+    for (const [at, leave] of [[7.5, 10], [13.5, 16]]) if (trafficHour < at && h >= at && !storm) spawnCoach(leave);
+    trafficHour = h;
+  }
+  for (const v of traffic) updateVehicle(v, dt);
+  for (let i = traffic.length - 1; i >= 0; i--) {
+    const v = traffic[i];
+    if (!v.done) continue;
+    if (v.passenger && player.onCart === v) { player.onCart = null; goToTown(v.town, 'cart'); }
+    despawn(v);
+    traffic.splice(i, 1);
+  }
+}
+
+// --- riding on the back of a cart ---
+const SEAT = new THREE.Vector3();
+function board(v) {
+  if (myHorse.state === 'ridden') dismount();
+  player.onCart = v;
+  v.passenger = true;
+}
+function rideCart() {
+  const v = player.onCart;
+  v.root.updateMatrixWorld(true);
+  v.root.localToWorld(SEAT.set(0.35, 0.17, -1.75));
+  player.pos.copy(SEAT);
+  player.vel.set(0, 0, 0);
+  player.rig.root.position.copy(player.pos);
+  player.rig.root.rotation.y = v.heading + Math.PI;   // sitting on the tailboard, legs over the edge
+  sitPose(player.rig, 'edge');
+  if (timeSinceJumpPressed < 0.2 && !dialogue.npc) releasePlayer(v); // jump off
+  timeSinceJumpPressed += 1 / 60;
+}
+function releasePlayer(v) {
+  if (player.onCart !== v) return;
+  player.onCart = null;
+  v.passenger = false;
+  v.root.updateMatrixWorld(true);
+  v.root.localToWorld(SEAT.set(1.7, 0, -0.8));
+  player.pos.set(SEAT.x, 0, SEAT.z);
+  for (const l of [player.rig.legL, player.rig.legR, player.rig.armL, player.rig.armR]) l.rotation.set(0, 0, 0);
+  timeSinceJumpPressed = 99;
+}
+
+// --- the traveler's own horse (bought from Tamsin) ---
+const myHorse = { owned: null, model: null, x: 0, z: 0, rot: 0, state: 'idle', cur: 0 };
+const horseBtn = document.getElementById('btn-horse');
+function buyHorse(n, key) {
+  const H = HORSES[key];
+  if (myHorse.owned) return 'One horse at a time, traveler. They get jealous.';
+  if (!pay(PLAYER_ACC, n.account ?? TREASURY, H.price, `Bought ${H.label}`)) return "No coin, no horse. That's the oldest rule there is.";
+  const name = anyOf(HORSE_NAMES), item = [`${name}, ${H.label}`, Math.round(H.price * 0.6)];
+  PLAYER_ACC.items.push(item);
+  myHorse.owned = { breed: key, name, item };
+  myHorse.model = horseModel(anyOf(H.colors), { saddle: true });
+  bake(myHorse.model.root, myHorse.model.legs);
+  myHorse.model.root.userData.dynamic = true;
+  scene.add(myHorse.model.root);
+  Object.assign(myHorse, { x: STABLE.tether.x, z: STABLE.tether.z, rot: STABLE.tether.rot, state: 'idle' });
+  horseBtn.classList.add('owned');
+  return `This is ${name}. ${key === 'courser' ? 'Fast as gossip.' : key === 'pony' ? 'Small, stubborn, and never tired.' : 'Slow, but she has never once thrown a rider.'} ${name} is waiting at the rail. (${isTouch ? 'Tap 🐎' : 'Press H'} to ride, and again to get down.)`;
+}
+function sellHorse(n) {
+  const half = Math.round(HORSES[myHorse.owned.breed].price / 2), name = myHorse.owned.name;
+  if (!n.account || !pay(n.account, PLAYER_ACC, half, `Sold ${name} back to the stables`)) return "I can't pay you today. Come back after market day.";
+  if (myHorse.state === 'ridden') dismount();
+  PLAYER_ACC.items.splice(PLAYER_ACC.items.indexOf(myHorse.owned.item), 1);
+  scene.remove(myHorse.model.root);
+  myHorse.owned = myHorse.model = null;
+  horseBtn.classList.remove('owned');
+  return `I'll look after ${name}. You can visit. Bring an apple.`;
+}
+function mount() {
+  myHorse.state = 'ridden';
+  player.pos.set(myHorse.x, 0, myHorse.z);
+  player.rig.root.rotation.y = myHorse.rot;
+  player.radius = 0.55;
+}
+function dismount() {
+  const r = player.rig.root.rotation.y;
+  Object.assign(myHorse, { state: 'idle', x: player.pos.x, z: player.pos.z, rot: r, cur: 0 });
+  player.pos.x += Math.cos(r) * 1.2;
+  player.pos.z -= Math.sin(r) * 1.2;
+  player.pos.y = 0;
+  player.radius = CFG.radius;
+  for (const l of [player.rig.legL, player.rig.legR, player.rig.armL, player.rig.armR]) l.rotation.set(0, 0, 0);
+}
+function toggleHorse() {
+  if (!myHorse.owned || travel.town || player.onCart || dialogue.npc) return;
+  if (myHorse.state === 'ridden') dismount();
+  else if (Math.hypot(player.pos.x - myHorse.x, player.pos.z - myHorse.z) < 3.2) mount();
+  else myHorse.state = 'coming'; // a whistle: the horse trots over
+}
+function updateMyHorse(dt) {
+  if (!myHorse.owned) return;
+  const m = myHorse.model;
+  if (myHorse.state === 'ridden') { // follows the rider (see updatePlayer)
+    m.root.position.copy(player.pos);
+    m.root.rotation.y = player.rig.root.rotation.y;
+    animateHorse(m, dt, player.grounded ? Math.hypot(player.vel.x, player.vel.z) : 0);
+    return;
+  }
+  let target = 0;
+  if (myHorse.state === 'coming') {
+    const dx = player.pos.x - myHorse.x, dz = player.pos.z - myHorse.z, d = Math.hypot(dx, dz);
+    if (d < 2) mount();
+    else { myHorse.rot = Math.atan2(dx, dz); target = Math.min(7, d); }
+  }
+  myHorse.cur += (target - myHorse.cur) * Math.min(1, dt * 3);
+  myHorse.x += Math.sin(myHorse.rot) * myHorse.cur * dt;
+  myHorse.z += Math.cos(myHorse.rot) * myHorse.cur * dt;
+  m.root.position.set(myHorse.x, 0, myHorse.z);
+  m.root.rotation.y = myHorse.rot;
+  animateHorse(m, dt, myHorse.cur);
+}
+horseBtn.addEventListener('touchstart', (e) => { e.preventDefault(); toggleHorse(); }, { passive: false });
+
+// --- choices when talking to traffic ---
+function vehicleChoices(v) {
+  const out = [], T = v.T;
+  if (v.type !== 'rider' && v.state === 'stopped' && !player.onCart) {
+    out.push({ label: `Ride to ${T.name} (${money(T.fare)}, about ${Math.round(T.hours * 0.6)} hours)`, run: () => rideWith(v) });
+  }
+  if (v.type === 'cart' && v.state === 'stopped' && !v.helped && v.paid) {
+    out.push({ label: `Help ${v.haul.kind === 'deliver' ? 'unload' : 'load'} the ${CARGO_WORDS[v.haul.cargo]} (1 hour)`, run: () => helpCarter(v) });
+  }
+  return out;
+}
+function rideWith(v) {
+  const T = v.T;
+  if (!pay(PLAYER_ACC, T.acc, T.fare, `Fare to ${T.name}`)) return 'Coin first, friend. The road is long and my horse eats.';
+  board(v);
+  v.wait = 0; v.departAt = 0; // off we go as soon as you're settled
+  return v.type === 'coach' ? `Right, that's everyone. Next stop, ${T.name}!`
+                            : `Climb on the back, then. Mind the ${CARGO_WORDS[v.haul?.cargo] ?? 'mud'}. Next stop, ${T.name}! (Jump to get off.)`;
+}
+function helpCarter(v) {
+  v.helped = true;
+  passHours(1);
+  const c = 2 + Math.floor(Math.random() * 3);
+  pay(v.T.acc, PLAYER_ACC, c, `Helped a carter from ${v.T.name}`);
+  return `"Many hands, light work." An hour later the carter presses ${money(c)} into your palm.`;
+}
+
+// ============================================================
+//  TRAVEL — walking or riding off the end of a road, or riding a cart,
+//  takes you to a neighboring town. Time passes on the road; while you
+//  are away the town is a page of choices, and Millbrook waits.
+// ============================================================
+const travel = { town: null, how: null, news: 0 };
+const journeyEl = document.getElementById('journey');
+const jrHead = document.getElementById('jr-head'), jrTime = document.getElementById('jr-time');
+const jrText = document.getElementById('jr-text'), jrChoicesEl = document.getElementById('jr-choices');
+let jrChoices = [];
+const TOWN_WORK = {
+  thornwick: 'You haul crates off a river barge until your arms ache. The bargemaster pays in clipped coins, but pays.',
+  highcairn: 'You hold sheep for the shearers all afternoon. The sheep have opinions about this.',
+  ironhollow: 'You sort ore at the pithead: good iron left, slag right, the odd green lump into a box nobody will touch.',
+  fernwatch: 'You stack charcoal for the burners. They keep glancing at the trees, and so, after a while, do you.',
+};
+
+function travelHours(key, how) {
+  const T = TOWNS[key];
+  return how === 'horse' ? T.hours * HORSES[myHorse.owned.breed].travel : how === 'cart' ? T.hours * 0.6 : T.hours;
+}
+function roadEnd() {
+  if (player.onCart || travel.town) return null;
+  for (let r = 0; r < 4; r++) {
+    const [dx, dz] = ROADS[r], t = player.pos.x * dx + player.pos.z * dz, o = -player.pos.x * dz + player.pos.z * dx;
+    if (t > ROAD_END && Math.abs(o) < 8) return TOWN_BY_ROAD[r];
+  }
+  return null;
+}
+function goToTown(key, how) {
+  const T = TOWNS[key];
+  endDialogue();
+  passHours(Math.max(0.2, travelHours(key, how) - (how === 'cart' ? 0.4 : 0)));
+  Object.assign(travel, { town: key, how });
+  player.rig.root.visible = false;
+  if (how === 'horse') myHorse.model.root.visible = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  journeyEl.classList.add('open');
+  const way = how === 'cart' ? 'after a long, bumpy ride on the back of a cart' : how === 'horse' ? `on ${myHorse.owned.name}'s back` : 'on tired feet';
+  renderTown(`<p>You reach ${T.name} ${way}.</p>` + T.about.map(p => `<p>${p}</p>`).join(''));
+}
+function leaveTown(how) {
+  const key = travel.town, T = TOWNS[key];
+  if (how === 'cart' && !pay(PLAYER_ACC, T.acc, T.fare, `Fare home from ${T.name}`)) return '<p>You count your coppers twice. Not enough for the fare.</p>';
+  passHours(Math.max(0.2, travelHours(key, how) - (how === 'cart' ? 0.5 : 0)));
+  travel.town = null;
+  journeyEl.classList.remove('open');
+  player.rig.root.visible = true;
+  yaw = roadAngle(T.road);           // camera behind you, looking toward the village
+  if (how === 'cart') {
+    const v = spawnCarter({ town: key, kind: 'deliver', startT: 70 }) ?? spawnVehicle({ type: 'coach', town: key, stopKind: 'market', departAt: absHour() + 1 });
+    board(v);
+    return null;
+  }
+  const p = lanePt(T.road, ROAD_END - 3, 0);
+  player.pos.set(p.x, 0, p.z);
+  player.vel.set(0, 0, 0);
+  player.rig.root.rotation.y = roadAngle(T.road) + Math.PI;
+  if (how === 'horse') {
+    myHorse.model.root.visible = true;
+    Object.assign(myHorse, { x: p.x, z: p.z, rot: player.rig.root.rotation.y });
+    mount();
+  }
+  return null;
+}
+function renderTown(msg) {
+  const T = TOWNS[travel.town], h = gameTime.hour, P = PLAYER_ACC;
+  jrHead.innerHTML = `${T.name}<small>${T.kind}</small>`;
+  const c = gameTime.cal, hh = String(Math.floor(h)).padStart(2, '0'), mm = String(Math.floor(h % 1 * 60)).padStart(2, '0');
+  jrTime.textContent = `${c.weekdayName}, ${ordinal(c.day)} of ${c.monthName} · ${hh}:${mm} · 👛 ${money(P.purse)}`;
+  jrText.innerHTML = msg;
+  const night = h >= 20 || h < 6;
+  jrChoices = [
+    ['Ask around for news', townNews],
+    ...T.goods.map(([item, price]) => [`Buy ${item} (${money(price)})`, () => townBuy(item, price)]),
+    [`Work at the market for 3 hours (${money(T.work[0])}–${money(T.work[1])})`, townWork, night && 'closed at night'],
+    [`Take a room at the inn (${money(T.inn)})`, townSleep],
+    [`Ride back to Millbrook with a carter (${money(T.fare)}, about ${Math.round(T.hours * 0.6)} hours)`, () => leaveTown('cart'),
+     !(h >= 6 && h < 18) ? 'no carts until morning' : P.purse < T.fare && 'not enough coin'],
+    travel.how === 'horse' ? [`Ride ${myHorse.owned.name} home (about ${Math.round(travelHours(travel.town, 'horse'))} hours)`, () => leaveTown('horse')]
+                           : [`Walk back to Millbrook (about ${T.hours} hours)`, () => leaveTown('foot')],
+  ];
+  jrChoicesEl.innerHTML = '';
+  jrChoices.forEach(([label, , no], i) => {
+    const b = document.createElement('button');
+    b.textContent = `${isTouch ? '' : i + 1 + '. '}${label}${no ? ` (${no})` : ''}`;
+    b.disabled = !!no;
+    b.addEventListener('click', () => townChoose(i));
+    b.addEventListener('touchstart', (e) => { e.preventDefault(); townChoose(i); }, { passive: false });
+    jrChoicesEl.appendChild(b);
+  });
+}
+function townChoose(i) {
+  const c = jrChoices[i];
+  if (!travel.town || !c || c[2]) return;
+  const msg = c[1]();
+  if (travel.town) renderTown(msg);
+}
+function townNews() {
+  const T = TOWNS[travel.town], line = T.news[travel.news++ % T.news.length];
+  return `<p class="said">"${line}"</p>`;
+}
+function townBuy(item, price) {
+  const T = TOWNS[travel.town];
+  if (!pay(PLAYER_ACC, T.acc, price, `Bought ${item} in ${T.name}`)) return `<p>The stallholder looks at your purse, then at you, and shakes her head.</p>`;
+  PLAYER_ITEMS.push(`${item} (from ${T.name})`);
+  return `<p>You buy ${item}. It goes in your bag.</p>`;
+}
+function townWork() {
+  const T = TOWNS[travel.town], c = Math.round(randIn(...T.work));
+  passHours(3);
+  pay(T.acc, PLAYER_ACC, c, `Work in ${T.name}`);
+  return `<p>${TOWN_WORK[travel.town]}</p><p>You earn ${money(c)}.</p>`;
+}
+function townSleep() {
+  const T = TOWNS[travel.town];
+  if (!pay(PLAYER_ACC, T.acc, T.inn, `A room at the inn in ${T.name}`)) return '<p>The innkeeper points you to the stable. You decline.</p>';
+  passHours((24 - gameTime.hour + 7) % 24 || 24);
+  return `<p>You sleep in a strange bed in ${T.name} and wake to strange bells.</p>`;
+}
+
+// a few carts and a rider already on the roads when the game starts
+spawnCarter({ startT: 60 });
+spawnCarter({ startT: 95 });
+spawnRider({ startT: 80 });
+
+// ============================================================
 //  MAIN LOOP
 // ============================================================
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30); // avoid "teleporting" if the tab stalls
   const time = clock.elapsedTime;
-  advanceTime(dt);
+  if (!travel.town) advanceTime(dt);   // time stands still while you look around another town
   updateEconomy();
-  updatePlayer(dt, time);
+  updateTraffic(dt);
+  if (!travel.town) updatePlayer(dt, time);
+  updateMyHorse(dt);
   for (const n of npcs) updateNPC(n, dt, time);
   separateNPCs();
   for (const a of animals) updateAnimal(a, dt, time);
