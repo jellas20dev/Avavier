@@ -23,7 +23,17 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
   - `mat(color, emissive, tag)` guarda os materiais em cache por cor. A `tag` cria uma cópia separada, usada em telhados, grama e folhagem para que a neve não pinte roupas. `glow` acende o emissivo; `liveColor` marca cores que mudam com o clima.
   - `group`, `meshOf`, `add`: as malhas nascem **sem buffers na GPU** (`srcGeo`). `mergeStatic()` junta as estáticas (cores lisas viram uma malha só com cor por vértice); `flush()`/`realize()` sobem o resto; `bake(root, keep)` junta as peças de um modelo (personagens, animais, cavalos, carroças).
   - Thin instances (`scatter`/`buildInstances`) precisam de uma `Geo` própria por malha (`clone()`), porque os buffers de instância ficam na geometria.
-  - Colisores AABB (`addCollider`, `colliders`), `camBlockers`/`proxyMesh` (a câmera usa `pickWithRay`), `toWorld`, `worldMatrix`, `dispose`.
+  - Colisores AABB (`addCollider(m, occludes)`, `colliders`; `occludes = true` só em paredes sólidas e corpos de casa, que escondem quem está atrás), `camBlockers`/`proxyMesh` (a câmera usa `pickWithRay`), `toWorld`, `worldMatrix`, `dispose`.
+  - `mergeStatic()` junta **por chunk** (grade de `CULL.chunkSize` = 64 m, ou uma sala inteira, como o salão da taverna) e entrega cada pedaço ao `culling.js` sem subir para a GPU (o streaming sobe depois).
+- `quadtree.js`: `QuadTree` genérico (`insert`, `queryRect`, `query(test)` com teste 0/1/2 por quadrado). É usado pelos chunks, pelos colisores (`world/collision.js`) e pelos oclusores.
+- `culling.js`: o que se desenha a cada quadro (`updateCulling(x, z)` no loop, depois da câmera):
+  - **Frustum e distância:** `scene.getActiveMeshCandidates` é trocado por uma lista tirada do quadtree (só os chunks dentro da vista e antes do fim da neblina). Malhas que se mexem continuam com o teste do próprio Babylon.
+  - **Streaming:** os chunks ao alcance da vista sobem para a GPU na hora; os que estão logo depois da neblina sobem aos poucos (`uploadsPerFrame`); os muito longe são descartados, mas só os do mesmo espaço do jogador (entrar na taverna não descarrega a vila).
+  - **Salas (`addRoom`, `roomAt`):** de dentro de uma sala nada de fora é desenhado, e vice-versa (é a oclusão por paredes).
+  - **Personagens (`actorVisible`):** fora da vista, longe (`actorRange`), em outra sala ou atrás de uma parede (raio da câmera contra os oclusores, em software) não são desenhados nem animados. `cullNPCs()` e `cullAnimals()` aplicam isso depois da câmera.
+  - **Sombras:** só entram no mapa de sombras as malhas num raio de `shadowRadius` do jogador.
+  - `?nocull` desliga tudo para comparar; `cullStats()` e `whyHidden(x, y, z, h)` ajudam a depurar.
+- Thin instances (`decor.js`) também são separadas por chunk; flores e plantações não são desenhadas além de 85 m.
 - `vec3.js`: `Vec3` simples para posições de NPCs e jogador.
 - Para esconder use `setEnabled(false)`, não `.visible`.
 
@@ -67,7 +77,7 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
    - `weather.js`: `climate`, com chuva e neve em partículas, neve acumulada, chão molhado, raios, fumaça das chaminés e fogueira de festival; os parâmetros de URL (`?month=…`).
    - `economy.js`: `ACCOUNTS`, com instituições (`TREASURY`, `CHAPEL`, `BANK`) e `PLAYER_ACC`. Funções principais: `pay`, `buy`, `bankVisit` e `bankNeed`. Ciclo: `endOfDay` e `endOfMonth`, `morningErrands` e `noonEconomy`, chamados por `updateEconomy()`.
    - `routines.js`: `desiredPlace(n)` (hora, lua, festival, clima, estação, idas ao banco e falta de dinheiro) e `buildRoute`.
-   - `npcs.js`: `player`, spawn e IA dos NPCs (`updateNPC`, `separateNPCs`, `contextLine()`).
+   - `npcs.js`: `player`, spawn e IA dos NPCs (`updateNPC`, `separateNPCs`, `cullNPCs`, `contextLine()`). Um lugar do tipo `'serve'` pergunta `place.next(n)` para onde ir (a Bess).
    - `dialogue.js` (`choicesFor`, `choose`), `input.js` (teclado e toque, `view` da câmera), `player.js`, `camera.js`, `ui.js` (`updateUI`, rótulos), `trade.js` (compras e banco do jogador), `ledger.js` (livro-razão, tecla L).
    - `traffic.js`:
      - `traffic`: carroças, diligência e cavaleiros são "atores" com `def`, `pos` e `label`, então dá para conversar com eles (`actors()` junta os NPCs e o tráfego).
@@ -78,15 +88,18 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
      - Cavalo do jogador: `myHorse`, `buyHorse`/`sellHorse`, `toggleHorse` (H ou botão 🐎; se o cavalo estiver longe, ele vem trotando).
    - `travel.js`: `goToTown` e `leaveTown` passam as horas da viagem; a cidade é o painel `#journey` (`renderTown`), e o tempo para enquanto você está lá.
    - `wildlife.js`: `updateAnimal`, `updateBees`.
-   - `tavern.js` (dados em `data/tavern.js`: `MENU`, `CELLAR`, `RESTOCK`, `HOUSE_BREW`, `STEWS`, `SONGS`, `MYSTERY_RUMORS`, falas):
+   - `tavern.js` (dados em `data/tavern.js`: `HOURS`, `MENU` com `kind: 'drink' | 'food'`, `CELLAR`, `RESTOCK`, `HOUSE_BREW`, `STEWS`, `SONGS`, `MYSTERY_RUMORS`, `CLOSING_LINES`, `GUEST_KINDS`, `SERVER`, falas):
+     - Horário (`HOURS`, `tavernOpen()`, `hoursText()`): abre às 10h (meio-dia no Lightsday), últimos pedidos à 0h30, fecha à 1h. Fechada, a porta da frente fica trancada e fechada (`TAVERN.frontDoor`), as rotinas mandam o pessoal para casa, e quem ainda está lá dentro é posto para fora 15 min depois. Avisos no topo da tela com `toast()` (`#toast`).
      - Lugares: o lugar `tavern` é do tipo `'seat'` (`claimSeat`, `leaveSeat`, `poseSeated`); quem não acha lugar fica em pé no corredor. Hilda fica atrás do balcão e sobe a escada à noite; Finn toca no palco das 18h à meia-noite. `buildRoute` não sai na rua para andar dentro do mesmo prédio (`building` + `inner` nos lugares).
      - Adega (`cellar`): os moradores bebem ~30 canecas/dia (`endOfDay`), Hilda fabrica um pouco, e as carroças de Thornwick (cerveja) e Highcairn (queijo) reabastecem em `vehicleArrived`. Sem cerveja, ninguém compra.
      - Efeitos no jogador (`effects`, `speedFactor`, `wobble`): bem alimentado (+10% de velocidade), aquecido, descansado (quarto), alto/bêbado (anda torto, a câmera balança), com frio (abaixo de 2 °C, fora e sem estar aquecido: −15%). Aparecem em `#status` no HUD.
      - Escolhas: o menu da Hilda (submenu via `dialogue.sub`), fofoca (`gossip`, feita do estado real: dívidas, quem é rico, idas ao banco, o que as carroças trouxeram, notícias das cidades, festival chegando, mistérios tarde da noite), rodada para a casa, quarto; com os fregueses: pagar uma bebida (e ouvir fofoca) e dados (2c); com o Finn: pedir uma música.
-     - Música: Web Audio, alaúde tocado nota a nota (escala pentatônica, semente pelo título da música); só começa depois de um clique ou tecla.
+     - Música: enquanto a taverna está aberta toca a gravação `assets/audio/tavern-music.mp3` (`<audio>` passando pelo Web Audio: lá fora sai abafada por um passa-baixa e some com a distância da porta; sem ninguém ouvindo, pausa). Pedir uma música ao Finn faz a banda parar enquanto ele toca sozinho o alaúde procedural (escala pentatônica, semente pelo título). Tudo só começa depois de um clique ou tecla.
      - Porta: `doorNear()` / `useDoor('in'|'out')`. Perto da porta aparece "[E] Go into the Sleepy Boar" (ou "Go outside"); E (ou o botão de falar no toque) escurece a tela (`#fade`), teletransporta o jogador e desmonta o cavalo. NPCs passam pela porta com um ponto `{teleport: true}` no `path` do lugar.
-     - Por dentro: `climate.indoors` esconde chuva e neve e limita a distância da câmera a 5; a câmera é a terceira pessoa normal, com colisão nas paredes (camBlockers). A música lá fora fica mais baixa com a distância até a porta.
-5. `main.js`: imports na ordem, chamadas dos `init`, e o loop (`engine.runRenderLoop`, com `flush()` antes de `scene.render()`).
+     - Por dentro: `climate.indoors` esconde chuva e neve e limita a distância da câmera a 5; a câmera é a terceira pessoa normal, com colisão nas paredes (camBlockers). O salão é a sala `'tavern'` do `culling.js`.
+   - `guests.js`: forasteiros (`GUEST_KINDS`: tropeiro, peregrino, funileiro, mascate, mercenário, carvoeiro, carroceiro, menestrel). Chegam pela porta (mais à noite, na chuva, em festival e quando um cavaleiro para na taverna: `guestArrives(town)`), sentam, pedem uma bebida por hora (sai da adega, pago à Hilda com dinheiro que trouxeram da conta da cidade), vão embora em 1 a 3 h ou no fechamento e levam o troco de volta. Entram e saem do array `npcs` (schedule `'guest'`), e dá para conversar, pagar bebida e jogar dados com eles. A Bess (schedule `'server'`) leva as canecas do balcão para quem pediu e também anota pedidos do jogador.
+5. `main.js`: imports na ordem, chamadas dos `init`, e o loop (`engine.runRenderLoop`: atualizações, câmera, `updateCulling` + `cullNPCs`/`cullAnimals`, `flush()` e `scene.render()`).
+6. `assets/audio/`: a música da taverna (`tavern-music.mp3`, "Medieval Happy Music" da Tunetank).
 
 ## O que já existe (em ordem)
 1. Personagem em 3ª pessoa que anda, corre e pula; controles de toque.
@@ -102,10 +115,12 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
 8. Tráfego e viagem: carroças das 4 cidades vizinhas entregam ou coletam carga (com dinheiro de verdade, que aparece no livro-razão), cavaleiros passam ou param, e há a diligência da praça. O jogador viaja de carona, a pé ou a cavalo (pelo fim de qualquer estrada) e compra cavalos no estábulo.
 9. Migração para **Babylon.js** com o código dividido em módulos ES (`src/`); visual igual ao da versão Three.js, com menos draw calls (personagens e animais juntados em poucas malhas).
 10. **Tavern update:** a The Sleepy Boar tem interior com fregueses sentados, Hilda no balcão, Finn tocando alaúde (com som), cardápio por estação com efeitos reais (comida, calor, bebida, frio), adega abastecida pelas carroças, fofoca tirada da simulação, dados e rodadas.
+11. **Tavern update 2 + desempenho:** horário de funcionamento (porta trancada, últimos pedidos, expulsão no fechamento), forasteiros que chegam e gastam, a Bess servindo as mesas, carta de bebidas maior (stout, hidromel, vinho, aguardente, chá; reabastecidos por carroças), música gravada; e culling por frustum, distância, salas e oclusão, chunks com streaming e quadtree (de ~1080 para ~540 draw calls na entrada da vila, de ~410 para ~100 dentro da taverna).
 
 ## Testes (Windows, sem Python, com node disponível)
 - Sintaxe: `node --check` em cada arquivo de `src/`.
 - Servidor local: um script node que serve a pasta do repositório (módulos não carregam por `file://`). Ele também gera uma página de debug que esconde `#click-overlay`, mostra erros em `#place` e injeta ganchos nos módulos (troca de texto por arquivo, com erro se o trecho sumir).
+- O Edge headless renderiza só 1 a 3 quadros: os ganchos de posição e `act` precisam rodar **antes do primeiro quadro** (logo depois do `import` do `main.js`), não num `onAfterRender`. Para simular tempo, chame no `act2` as funções de update num laço (`advanceTime`, `updateNPC`, `updateGuests`...).
 - Ganchos úteis na URL de debug:
   - `?px=&pz=` (posição inicial), `?yaw=&pitch=&dist=` (câmera), `?nocol` (câmera sem colisão);
   - `?warp=N` (simula N quadros antes de renderizar, para o tráfego andar) e `?follow=carter`;

@@ -19,6 +19,7 @@ export const CHIMNEYS = []; // chimney tops in world space (smoke)
 // Local space: front door at +Z, so gardens etc. can be added to the returned group.
 // `ajar`: the front door stands a little open, with the light from inside
 // (an emissive color) showing in the gap. You go in with E (game/tavern.js).
+// The door is kept apart (g.frontDoor) so the game can shut it at closing time.
 export function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false, chimney = true, ajar = 0, shutter = pick(SHUTTER_COLORS) }) {
   const g = group();
   g.position.set(x, 0, z);
@@ -35,9 +36,15 @@ export function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false,
   add(g, box(1.6, 2.6, 0.1), BEAM, 0, 1.3, d / 2 + 0.03);
   if (!ajar) add(g, box(1.3, 2.4, 0.12), DOOR, 0, 1.2, d / 2 + 0.05);
   else {
-    add(g, box(1.3, 2.4, 0.04), 0x2a1a10, 0, 1.2, d / 2 + 0.09, ajar);       // the gap, lit from inside
-    const a = 0.45, door = add(g, box(1.3, 2.4, 0.1), DOOR, -0.65 + Math.cos(a) * 0.65, 1.2, d / 2 + 0.12 + Math.sin(a) * 0.65);
-    door.rotation.y = -a;                                                    // swung out on its left hinge
+    const hinge = group();                                                   // not merged: it opens and shuts
+    hinge.parent = g;
+    hinge.dynamic = true;
+    hinge.position.set(-0.65, 0, d / 2 + 0.12);
+    const gap = add(g, box(1.3, 2.4, 0.04), 0x2a1a10, 0, 1.2, d / 2 + 0.09, ajar); // the gap, lit from inside
+    gap.parent = hinge; gap.position.set(0.65, 1.2, -0.03);
+    add(hinge, box(1.3, 2.4, 0.1), DOOR, 0.65, 1.2, 0);                     // the door turns on its left hinge
+    hinge.rotation.y = -0.45;                                                // swung out a little
+    g.frontDoor = { hinge, gap };
   }
   add(g, box(1.1, 2.1, 0.12), DOOR, 0, 1.05, -d / 2 - 0.05); // back door
   const frontWindow = (wx, wy) => {
@@ -63,7 +70,7 @@ export function makeHouse({ x, z, facing, w, d, h, wall, roof, twoStory = false,
     CHIMNEYS.push(toWorld(g, new Vec3(w * 0.22, h + roofH * 0.35 + 2.6, -d * 0.2)));
   }
 
-  addCollider(walls);
+  addCollider(walls, true);
   camBlockers.push(walls, roofMesh);
   return g;
 }

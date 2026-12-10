@@ -45,7 +45,7 @@ function sheetHTML(a) {
   html += row('Animals', animals);
   html += row('Owns', a.items.map(([n, v]) => v ? `${n} (${money(v)})` : n).join(', '));
   if (a === PLAYER_ACC) html += row('Bag', PLAYER_ITEMS.join(', ') || 'empty');
-  if (a.name === 'Hilda') html += row('Cellar', `${cellar.ale} mugs of ale, ${cellar.cider} of cider, ${cellar.cheese} cheeses · stew today: ${stewOfTheDay()}`);
+  if (a.name === 'Hilda') html += row('Cellar', `${cellar.ale} mugs of ale, ${cellar.stout} of stout, ${cellar.cider} of cider, ${cellar.mead} horns of mead, ${cellar.wine} cups of wine, ${cellar.firewater} nips of firewater, ${cellar.cheese} cheeses · stew today: ${stewOfTheDay()}`);
   html += row('Income', income) + row('Today', errand);
   if (a.log.length) {
     html += '<table class="log">' + a.log.map(l =>

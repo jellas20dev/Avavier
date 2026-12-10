@@ -13,6 +13,7 @@ import { buildRoute, desiredPlace } from './routines.js';
 import { dialogue } from './dialogue.js';
 import { claimSeat, leaveSeat, patronLine, poseSeated } from './tavern.js';
 import { TAVERN } from '../world/tavern.js';
+import { actorVisible } from '../engine/culling.js';
 
 export let player;
 // how long ago the jump key was pressed / the player stood on something (coyote time)
@@ -66,11 +67,11 @@ export function updateNPC(n, dt, time) {
     if (want !== n.placeKey) startTrip(n, want);
   }
   if (n.hideTimer > 0) n.hideTimer -= dt;
-  n.rig.root.setEnabled(isVisible(n));
   if (!isVisible(n)) return;
+  const shown = n.shown !== false;   // drawn last frame? (see cullNPCs) If not, no need to animate
 
   const place = n.places[n.placeKey];
-  if (n.seated) { n.vel.set(0, 0, 0); poseSeated(n, time); return; } // on a tavern bench (talking too)
+  if (n.seated) { n.vel.set(0, 0, 0); if (shown) poseSeated(n, time); return; } // on a tavern bench (talking too)
   const toPX = player.pos.x - n.pos.x, toPZ = player.pos.z - n.pos.z;
   const playerDist = Math.hypot(toPX, toPZ);
   const boost = gameTime.fast ? 3 : 1; // walk faster while time is fast-forwarded
@@ -118,6 +119,15 @@ export function updateNPC(n, dt, time) {
         if (dist < 0.3) { n.target = null; n.wait = 3 + Math.random() * 6; } else { dirX = tx / dist; dirZ = tz / dist; }
       }
     }
+  } else if (place.kind === 'serve') {   // Bess: wherever place.next sends her (a table, the bar)
+    if (n.wait > 0) n.wait -= dt;
+    else {
+      if (!n.target) n.target = place.next(n);
+      const tx = n.target.x - n.pos.x, tz = n.target.z - n.pos.z, dist = Math.hypot(tx, tz);
+      if (dist < 0.35) { n.wait = n.target.wait ?? 2; n.facing = n.target.face ?? null; n.target = null; }
+      else if (playerDist > 0.9) { dirX = tx / dist; dirZ = tz / dist; }
+    }
+    if (n.wait > 0 && n.facing) face = Math.atan2(n.facing.x - n.pos.x, n.facing.z - n.pos.z);
   } else if (n.wait > 0) n.wait -= dt;
   else {
     if (!n.target) pickTarget(n, place);
@@ -159,7 +169,16 @@ export function updateNPC(n, dt, time) {
   n.rig.head.rotation.y += (headTarget - n.rig.head.rotation.y) * Math.min(1, dt * 3);
 
   n.rig.root.position.set(n.pos.x, n.pos.y, n.pos.z);
-  animateRig(n, dt, time);
+  if (shown) animateRig(n, dt, time);
+}
+
+// Once the camera has moved: who is drawn this frame. Out of view, far away,
+// in another room or behind a house: not drawn (and not animated next frame).
+export function cullNPCs() {
+  for (const n of npcs) {
+    n.shown = isVisible(n) && (dialogue.npc === n || actorVisible(n.pos.x, n.pos.y, n.pos.z, n.height));
+    n.rig.root.setEnabled(n.shown);
+  }
 }
 
 // NPCs keep a little personal space (so crowds don't melt into one blob)

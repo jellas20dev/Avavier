@@ -8,6 +8,7 @@
 // ============================================================
 import { B, scene, shadows } from './engine.js';
 import { Geo } from './geometry.js';
+import { CULL, addStatic, meshBox, roomAt } from './culling.js';
 
 // --- colors ---
 export const color3 = (hex) => new B.Color3(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
@@ -151,7 +152,8 @@ export function boxOf(m) {
   const g = m.srcGeo.clone().applyMatrix(worldMatrix(m)), { min, max } = g.bounds();
   return { min: { x: min[0], y: min[1], z: min[2] }, max: { x: max[0], y: max[1], z: max[2] } };
 }
-export function addCollider(m) { colliders.push(boxOf(m)); return m; }
+// occludes: a solid wall or a house's body, which hides people behind it (see culling.js)
+export function addCollider(m, occludes = false) { const b = boxOf(m); b.occludes = occludes; colliders.push(b); return m; }
 // Meshes that pull the camera in so walls don't hide the player
 export const camBlockers = [];
 // An invisible stand-in for a building (made of placed shapes) that only the camera sees
@@ -172,13 +174,13 @@ export function proxyMesh(parent, geos) {
 function collector() {
   const byMat = new Map();
   return {
-    put(m, matrix) {
-      const g = m.srcGeo.clone().applyMatrix(matrix);
+    put(m, matrix, g = m.srcGeo.clone().applyMatrix(matrix)) {
       const key = isPlain(m.material) ? vcMat : m.material;
       if (!byMat.has(key)) byMat.set(key, []);
       byMat.get(key).push([g, m.material]);
     },
-    build(parent, cast, receive) {
+    // stream: keep the vertices on the side; culling.js uploads them when the player is near
+    build(parent, cast, receive, stream = false) {
       const out = [];
       for (const [material, parts] of byMat) {
         const n = parts.reduce((s, [g]) => s + g.pos.length, 0);
@@ -194,7 +196,14 @@ function collector() {
         vd.indices = triIndices(n / 3);
         if (col) vd.colors = col;
         const mesh = new B.Mesh('merged', scene);
-        vd.applyToMesh(mesh, false);
+        if (stream) {
+          let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+          for (let i = 0; i < n; i += 3) {
+            const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+          }
+          addStatic(mesh, { minX: x0, minY: y0, minZ: z0, maxX: x1, maxY: y1, maxZ: z1 }, { vertexData: vd });
+        } else vd.applyToMesh(mesh, false);
         mesh.material = material;
         if (parent) mesh.parent = parent;
         mesh.receiveShadows = receive;
@@ -223,17 +232,27 @@ export function bake(root, keep = []) {
   return root;
 }
 
-// Merges every static mesh of the world. Moving things (marked `dynamic`) and
-// camera blockers are left alone. Run once, after the world is built.
+// Merges every static mesh of the world, chunk by chunk (a grid of
+// CULL.chunkSize metres, or a whole room such as the tavern's inside), so the
+// chunks out of view can be skipped (see culling.js). Moving things (marked
+// `dynamic`) and camera blockers are left alone. Run once, after the world is built.
+const chunkOf = (g) => {   // a grid cell or a room, from the middle of the shape
+  const { min, max } = g.bounds(), x = (min[0] + max[0]) / 2, z = (min[2] + max[2]) / 2;
+  return roomAt(x, z) ?? Math.floor(x / CULL.chunkSize) + ',' + Math.floor(z / CULL.chunkSize);
+};
 export function mergeStatic() {
-  const keep = new Set(camBlockers), c = collector(), dead = [];
+  const keep = new Set(camBlockers), chunks = new Map(), dead = [];
   const dynamic = (n) => { for (let p = n; p; p = p.parent) if (p.dynamic) return true; return false; };
   for (const m of pending) {
     if (m.isDisposed() || !mergeable(m) || keep.has(m) || !m.isEnabled() || m.getChildren().length || dynamic(m)) continue;
-    c.put(m, worldMatrix(m));
+    const matrix = worldMatrix(m), g = m.srcGeo.clone().applyMatrix(matrix), key = chunkOf(g);
+    if (!chunks.has(key)) chunks.set(key, collector());
+    chunks.get(key).put(m, matrix, g);
     dead.push(m);
   }
   for (const m of dead) m.dispose();
-  for (const m of c.build(null, true, true)) { m.isPickable = false; m.freezeWorldMatrix(); }
+  for (const c of chunks.values()) for (const m of c.build(null, true, true, true)) { m.isPickable = false; m.freezeWorldMatrix(); }
   flush();
+  // the walls and roofs kept apart for the camera don't move either
+  for (const m of camBlockers) if (m.isVisible && m.geometry && !m.isDisposed()) { addStatic(m, meshBox(m)); m.freezeWorldMatrix(); }
 }

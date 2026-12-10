@@ -3,6 +3,7 @@ import { SHELTERING, bees } from '../world/animals.js';
 import { gameTime } from './time.js';
 import { darkness } from './sky.js';
 import { climate } from './weather.js';
+import { actorVisible } from '../engine/culling.js';
 
 // ============================================================
 //  WILDLIFE — animals wander their pens (and take shelter), bees buzz
@@ -11,7 +12,7 @@ import { climate } from './weather.js';
  // go into the coop / hutch
 export function updateAnimal(a, dt, time) {
   const away = SHELTERING.has(a.type) && (climate.rain > 0.3 || climate.snow > 0.3 || darkness > 0.7);
-  a.root.setEnabled(!away);
+  a.away = away;
   if (away) return;
   a.moving = false;
   if (a.wait > 0) a.wait -= dt;
@@ -30,6 +31,10 @@ export function updateAnimal(a, dt, time) {
   const hop = a.hop && a.moving ? Math.abs(Math.sin(time * 10 + a.phase)) * 0.12 : 0;
   a.root.position.set(a.x, hop, a.z);
   a.root.rotation.x = a.moving ? 0 : Math.max(0, Math.sin(time * 1.5 + a.phase)) * 0.15; // grazing / pecking
+}
+// Once the camera has moved: animals out of view, far away or behind a house aren't drawn
+export function cullAnimals(list) {
+  for (const a of list) a.root.setEnabled(!a.away && actorVisible(a.x, 0, a.z, 1.4));
 }
 export function updateBees(time) {
   // bees stay in the hive in winter, in the cold, in the rain and at night

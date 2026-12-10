@@ -19,7 +19,7 @@ export const STABLE = { w: 10, d: 6, h: 3.2 };
   const proxy = [];
   const solid = (geo, color, x, y, z, collide = true) => {
     const m = add(g, geo, color, x, y, z);
-    if (collide) addCollider(m);
+    if (collide) addCollider(m, true);
     proxy.push(geo.clone().translate(x, y, z));
     return m;
   };

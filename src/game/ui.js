@@ -13,7 +13,7 @@ import { interaction, isTouch, talkBtn } from './input.js';
 import { actors, myHorse } from './traffic.js';
 import { roadEnd, travel, travelHours } from './travel.js';
 import { inTavern } from '../world/tavern.js';
-import { doorNear } from './tavern.js';
+import { doorNear, doorPrompt } from './tavern.js';
 
 let tmp;
 let clockEl;
@@ -53,7 +53,7 @@ export function updateUI() {
                     Math.hypot(player.pos.x - myHorse.x, player.pos.z - myHorse.z) < 3.2;
   const key = (k) => isTouch ? '' : `<b>[${k}]</b> `;
   let prompt = '';
-  if (door) prompt = `${key('E')}${door === 'in' ? 'Go into the Sleepy Boar' : 'Go outside'}`;
+  if (door) prompt = `${key('E')}${doorPrompt(door)}`;
   else if (interaction.nearby) prompt = `${key('E')}Talk to ${interaction.nearby.def.name}`;
   else if (away) {
     const how = myHorse.state === 'ridden' ? 'horse' : 'foot';

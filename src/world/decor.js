@@ -1,6 +1,7 @@
 import { B, scene } from '../engine/engine.js';
 import { box, cone, cylinder, icosahedron } from '../engine/geometry.js';
 import { add, addCollider, mat, meshOf, realize, toWorld } from '../engine/mesh.js';
+import { CULL, addStatic, meshBox } from '../engine/culling.js';
 import { FLOWERS } from '../data/villagers.js';
 import { pick, rand, tmpV } from './common.js';
 
@@ -29,13 +30,26 @@ export function scatter(kind, color, x, y, z, s = 1, rotY = rand() * Math.PI * 2
   if (!instanceData.has(key)) instanceData.set(key, { kind, color, items: [] });
   instanceData.get(key).items.push(x, y, z, ...(Array.isArray(s) ? s : [s, s, s]), rotY);
 }
-// One mesh per kind and color, drawn many times (thin instances)
+// One mesh per kind, color and chunk of the map, drawn many times (thin
+// instances). Chunks out of view are skipped, and the small things (flowers,
+// crops) aren't drawn at all past SMALL_RANGE: from there they're a pixel or two.
+const SMALL_RANGE = 85;
 export function buildInstances() {
   const q = new B.Quaternion(), mx = new B.Matrix(), sc = new B.Vector3(), tr = new B.Vector3();
+  const parts = [];
   for (const { kind, color, items } of instanceData.values()) {
-    const n = items.length / 7, buf = new Float32Array(n * 16);
+    const byChunk = new Map();
+    for (let o = 0; o < items.length; o += 7) {
+      const key = Math.floor(items[o] / CULL.chunkSize) + ',' + Math.floor(items[o + 2] / CULL.chunkSize);
+      if (!byChunk.has(key)) byChunk.set(key, []);
+      byChunk.get(key).push(o);
+    }
+    for (const list of byChunk.values()) parts.push({ kind, color, items, list });
+  }
+  for (const { kind, color, items, list } of parts) {
+    const n = list.length, buf = new Float32Array(n * 16);
     for (let i = 0; i < n; i++) {
-      const o = i * 7;
+      const o = list[i];
       B.Quaternion.FromEulerAnglesToRef(0, items[o + 6], 0, q);
       B.Matrix.ComposeToRef(sc.set(items[o + 3], items[o + 4], items[o + 5]), q, tr.set(items[o], items[o + 1], items[o + 2]), mx);
       mx.copyToArray(buf, i * 16);
@@ -47,6 +61,8 @@ export function buildInstances() {
     realize(m);
     m.thinInstanceSetBuffer('matrix', buf, 16, true);
     m.isPickable = false;
+    m.freezeWorldMatrix();
+    addStatic(m, meshBox(m), { range: kind === 'bush' ? Infinity : SMALL_RANGE });
     instancedMeshes.push({ kind, color, mesh: m });
   }
 }

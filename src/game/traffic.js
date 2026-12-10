@@ -20,6 +20,7 @@ import { isTouch } from './input.js';
 import { passHours } from './trade.js';
 import { goToTown, travel } from './travel.js';
 import { hearNews, restock, serve } from './tavern.js';
+import { guestArrives } from './guests.js';
 import { inTavern } from '../world/tavern.js';
 
 // ============================================================
@@ -220,6 +221,7 @@ function vehicleArrived(v) {
   } else if (v.type === 'rider' && v.stop) {
     const where = v.stopKind;
     if (where === 'tavern' && serve('ale')) pay(T.acc, accOf('Hilda'), Math.round(randIn(2, 6)), 'A meal and a mug for a rider');
+    if (where === 'tavern' && Math.random() < 0.5) guestArrives(v.town);   // a friend from the road comes in for a seat
     if (where === 'stable') pay(T.acc, accOf('Tamsin'), Math.round(randIn(2, 4)), 'Oats and a rub-down for a horse');
     if (where === 'chapel') pay(T.acc, CHAPEL, Math.round(randIn(1, 3)), 'Alms from a traveler');
   }

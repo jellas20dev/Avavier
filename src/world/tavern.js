@@ -1,6 +1,7 @@
 import { B, scene } from '../engine/engine.js';
 import { box, cone } from '../engine/geometry.js';
 import { add, addCollider, camBlockers, color3, glow, group, mat } from '../engine/mesh.js';
+import { addRoom } from '../engine/culling.js';
 import { cyl } from './common.js';
 import { BEAM, GLASS, STONE } from './buildings.js';
 
@@ -22,7 +23,7 @@ export const TAVERN = {
   doorIn: null,              // inside, just by the door
   arrive: null,              // a few steps further in: the traveler comes in here
   doorOut: null,             // outside, in front of the tavern's front door
-  flames: [], fireLight: null, lampLight: null,
+  flames: [], fireLight: null, lampLight: null, frontDoor: null,
 };
 
 // Is a point (world space) inside the tavern?
@@ -37,11 +38,14 @@ const SEAT_Y = 0.68;   // hip height of a grown-up: bench and stool tops
 // outside: the tavern's group (door at local +Z, d = its depth)
 export function buildTavernInterior(outside, d) {
   TAVERN.doorOut = { x: outside.position.x, z: outside.position.z + d / 2 + 1.1 };
+  TAVERN.frontDoor = outside.frontDoor;    // ajar while open, shut after hours (game/tavern.js)
+  // a room for culling.js: from inside, nothing of the village is drawn, and the other way round
+  addRoom('tavern', ORIGIN.x - IW / 2 - 3, ORIGIN.z - ID / 2 - 3, ORIGIN.x + IW / 2 + 3, ORIGIN.z + ID / 2 + 3);
   const g = group();
   g.position.set(ORIGIN.x, 0, ORIGIN.z);
   const W = (lx, lz) => ({ x: ORIGIN.x + lx, z: ORIGIN.z + lz });
   const seat = (lx, lz, rot, kind) => TAVERN.seats.push({ ...W(lx, lz), rot, y: SEAT_Y, kind, taken: null });
-  const solid = (geo, color, x, y, z) => { const m = add(g, geo, color, x, y, z); camBlockers.push(addCollider(m)); return m; };
+  const solid = (geo, color, x, y, z) => { const m = add(g, geo, color, x, y, z); camBlockers.push(addCollider(m, true)); return m; };
 
   // --- the shell: floor, walls, ceiling with beams ---
   add(g, box(IW + 0.6, 0.1, ID + 0.6), FLOOR, 0, -0.03, 0);

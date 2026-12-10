@@ -7,7 +7,7 @@ import { money } from '../data/money.js';
 import { TOWNS } from '../data/towns.js';
 import { CALENDAR } from '../data/calendar.js';
 import { FESTIVALS } from '../data/seasons.js';
-import { BAR_LINES, CELLAR, DICE_LINES, HOUSE_BREW, MENU, MYSTERY_RUMORS, RESTOCK, SONGS, STEWS, THANKS } from '../data/tavern.js';
+import { BAR_LINES, CELLAR, CLOSING_LINES, DICE_LINES, HOURS, HOUSE_BREW, MENU, MYSTERY_RUMORS, RESTOCK, SONGS, STEWS, THANKS } from '../data/tavern.js';
 import { gameTime } from './time.js';
 import { climate } from './weather.js';
 import { darkness } from './sky.js';
@@ -17,10 +17,13 @@ import { dialogue, endDialogue } from './dialogue.js';
 import { passHours } from './trade.js';
 import { view } from './input.js';
 import { myHorse, toggleHorse } from './traffic.js';
+import { travel } from './travel.js';
 
 // ============================================================
-//  THE SLEEPY BOAR — patrons on benches, Hilda's cellar and menu, what food
-//  and drink do to you, gossip from the village, dice, and Finn's lute.
+//  THE SLEEPY BOAR — opening hours, patrons on benches, Hilda's cellar and
+//  menu, what food and drink do to you, gossip from the village, dice, the
+//  music (a recording, and Finn's lute when you ask him for a song).
+//  The strangers and Bess, the serving girl, are in guests.js.
 // ============================================================
 export const cellar = { ...CELLAR };
 const heard = [];                        // news the carters brought today (for the gossip)
@@ -28,7 +31,26 @@ const told = new Set();                  // gossip the traveler has heard alread
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const firstName = (n) => n.def.name.split(' ')[0];
 const hilda = () => ACCOUNTS.find(a => a.name === 'Hilda');
-const nowHours = () => gameTime.day * 24 + gameTime.hour;
+export const nowHours = () => gameTime.day * 24 + gameTime.hour;
+
+// --- opening hours (see HOURS): from 10 (noon on Lightsday) till 1 at night ---
+const openingHour = () => gameTime.cal.restDay ? HOURS.restDayOpen : HOURS.open;
+export function tavernOpen(h = gameTime.hour) {
+  return h >= openingHour() || h < HOURS.close - 24;
+}
+const isLastOrders = (h = gameTime.hour) => h >= HOURS.lastOrders - 24 && h < HOURS.close - 24;
+const clock = (h) => String(Math.floor(h % 24)).padStart(2, '0') + ':' + String(Math.round((h % 1) * 60)).padStart(2, '0');
+export function hoursText() {
+  return tavernOpen() ? `open till ${clock(HOURS.close)}` : `closed · opens at ${clock(openingHour())}`;
+}
+// A short message at the top of the screen
+let toastEl, toastTimer = 0;
+export function toast(text, secs = 4) {
+  toastEl.textContent = text;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), secs * 1000);
+}
 
 // --- the cellar: carts bring ale and cheese, Hilda brews a little herself ---
 export function serve(what, qty = 1) {
@@ -125,8 +147,9 @@ const onMenu = (it) => (!it.seasons || it.seasons.includes(season())) && (it.bel
 function itemLabel(it) { return it.id === 'stew' ? `a bowl of ${stewOfTheDay()} stew` : it.label; }
 function order(n, it) {
   if (it.stock && cellar[it.stock] < 1) return BAR_LINES.out[it.stock];
+  if (!tavernOpen()) return oneOf(CLOSING_LINES.closing);
   if (it.tipsy && effects.tipsy >= 4) return oneOf(BAR_LINES.cutOff);
-  if (!pay(PLAYER_ACC, n.account ?? hilda(), it.price, `${cap(itemLabel(it))} at the Sleepy Boar`)) return oneOf(BAR_LINES.broke);
+  if (!pay(PLAYER_ACC, hilda(), it.price, `${cap(itemLabel(it))} at the Sleepy Boar`)) return oneOf(BAR_LINES.broke);
   if (it.stock) cellar[it.stock]--;
   const now = nowHours();
   if (it.fed) effects.fed = Math.max(effects.fed, now) + it.fed;
@@ -135,10 +158,13 @@ function order(n, it) {
   if (it.sober) effects.tipsy = Math.max(0, effects.tipsy - it.sober);
   return oneOf(it.lines);
 }
-function menuIntro() {
-  const items = MENU.filter(onMenu).map(itemLabel);
+const listOf = (items) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0];
+function menuIntro(kind) {
+  const items = MENU.filter(it => it.kind === kind && onMenu(it) && (!it.stock || cellar[it.stock] > 0)).map(itemLabel);
+  if (kind === 'food') return `Today's pot is ${stewOfTheDay()}. There's ${listOf(items)}.`;
   const low = cellar.ale < 12 ? " Go easy on the ale, there's not much left." : '';
-  return `Today's pot is ${stewOfTheDay()}. There's ${items.slice(0, -1).join(', ')} and ${items.at(-1)}.${low}`;
+  const last = isLastOrders() ? ' And be quick, love, it is last orders.' : '';
+  return `To drink there's ${listOf(items)}.${low}${last}`;
 }
 const patrons = () => npcs.filter(n => n.placeKey === 'tavern' && !n.route.length && inTavern(n.pos.x, n.pos.z));
 
@@ -188,15 +214,25 @@ function dice(n) {
 
 // --- choices at the end of a talk (see game/trade.js) ---
 export function tavernChoices(n) {
-  const out = [];
-  if (n.def.schedule === 'innkeeper' && n.placeKey === 'work') {
-    if (dialogue.sub === 'menu') {
-      for (const it of MENU.filter(onMenu)) out.push({ label: `${cap(itemLabel(it))} (${money(it.price)})`, run: () => order(n, it) });
+  const out = [], hostess = n.def.schedule === 'innkeeper';
+  if ((hostess || n.def.schedule === 'server') && n.placeKey === 'work' && inTavern(n.pos.x, n.pos.z)) {
+    if (!tavernOpen()) {
+      out.push({ label: 'Heard anything lately?', run: () => gossip(n) });
+      if (hostess) out.push({ label: `A room for the night (${money(2)})`, run: () => sleep(n) });
+      return out;
+    }
+    if (dialogue.sub === 'drink' || dialogue.sub === 'food') {
+      for (const it of MENU.filter(it => it.kind === dialogue.sub && onMenu(it))) {
+        const out_ = it.stock && cellar[it.stock] < 1 ? ' · none left' : '';
+        out.push({ label: `${cap(itemLabel(it))} (${money(it.price)}${out_})`, run: () => order(n, it) });
+      }
       out.push({ label: 'Back', run: () => { dialogue.sub = null; return 'Anything else, love?'; } });
       return out;
     }
-    out.push({ label: 'What is there to eat and drink?', run: () => { dialogue.sub = 'menu'; return menuIntro(); } });
+    out.push({ label: 'What is there to drink?', run: () => { dialogue.sub = 'drink'; return menuIntro('drink'); } });
+    out.push({ label: 'What is there to eat?', run: () => { dialogue.sub = 'food'; return menuIntro('food'); } });
     out.push({ label: 'Heard anything lately?', run: () => gossip(n) });
+    if (!hostess) return out;
     const here = patrons();
     if (here.length >= 2) out.push({ label: `Buy a round for the house (${money(here.length)})`, run: () => round(n, here) });
     out.push({ label: `A room for the night (${money(2)})`, run: () => sleep(n) });
@@ -208,7 +244,7 @@ export function tavernChoices(n) {
     return out;
   }
   out.push({ label: `Buy ${firstName(n)} a drink (${money(1)})`, run: () => treat(n) });
-  if (n.account?.kind === 'person') out.push({ label: `Play at dice (${money(STAKE)} a throw)`, run: () => dice(n) });
+  if (n.account?.kind === 'person' || n.account?.kind === 'guest') out.push({ label: `Play at dice (${money(STAKE)} a throw)`, run: () => dice(n) });
   return out;
 }
 function treat(n) {
@@ -234,6 +270,7 @@ function request(n) {
   if (!pay(PLAYER_ACC, n.account ?? hilda(), 1, `A song from ${n.def.name}`)) return '"Music is free. Requests are a copper." Finn grins.';
   const next = SONGS[(SONGS.indexOf(music.song) + 1 + Math.floor(Math.random() * (SONGS.length - 1))) % SONGS.length];
   playSong(next);
+  music.solo = music.notes.length * 2;                    // twice through, then the band again
   return `"${next.title}." ${next.about}`;
 }
 // What a patron you treated says next time
@@ -243,12 +280,17 @@ export function patronLine(n) {
 }
 
 // ============================================================
-//  FINN'S LUTE — a little tune made in the browser (Web Audio): plucked
-//  notes from a five-note scale, a bass on the beat. Each song has its own
-//  key, mode and tempo, and its own melody (from a seed made of its title).
+//  MUSIC — while the inn is open the band plays (a recording, looped:
+//  assets/audio/tavern-music.mp3). Outside you hear it through the walls,
+//  muffled and fading with the distance from the door. Ask Finn for a song
+//  and the band rests while he plays it alone on his lute: a little tune made
+//  in the browser (Web Audio) from a five-note scale, with a bass on the beat.
+//  Each song has its own key, mode, tempo and melody (seeded by its title).
 // ============================================================
+const MUSIC_URL = 'assets/audio/tavern-music.mp3';
 const SCALES = { major: [0, 2, 4, 7, 9], minor: [0, 3, 5, 7, 10], dorian: [0, 2, 3, 7, 9] };
-const music = { ctx: null, out: null, song: SONGS[0], notes: [], step: 0, next: 0, on: false };
+const music = { ctx: null, out: null, song: SONGS[0], notes: [], step: 0, next: 0, on: false, solo: 0 };
+const band = { el: null, gain: null, filter: null, silent: 0 };
 function seeded(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296; }
 function playSong(song) {
   const r = seeded(song.title), sc = SCALES[song.scale];
@@ -262,16 +304,27 @@ function playSong(song) {
   });
   music.step = 0;
 }
+// Browsers only allow sound after a click or a key: everything starts here
 function startAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   if (!music.ctx) {
-    music.ctx = new AC();
-    const lowpass = music.ctx.createBiquadFilter();
+    const ctx = music.ctx = new AC();
+    const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass'; lowpass.frequency.value = 2400;
-    music.out = music.ctx.createGain();
+    music.out = ctx.createGain();
     music.out.gain.value = 0;
-    music.out.connect(lowpass).connect(music.ctx.destination);
+    music.out.connect(lowpass).connect(ctx.destination);
+    // the band: the recording goes through its own filter (muffled outside) and volume
+    band.el = new Audio(MUSIC_URL);
+    band.el.loop = true;
+    band.el.preload = 'auto';
+    band.filter = ctx.createBiquadFilter();
+    band.filter.type = 'lowpass'; band.filter.frequency.value = 18000;
+    band.gain = ctx.createGain();
+    band.gain.gain.value = 0;
+    ctx.createMediaElementSource(band.el).connect(band.filter).connect(band.gain).connect(ctx.destination);
+    band.el.play().catch(() => {});                       // started inside the click, so phones allow it later too
   }
   if (music.ctx.state === 'suspended') music.ctx.resume();
 }
@@ -288,14 +341,25 @@ function pluck(t, midi, vel, dur) {
     o.start(t); o.stop(t + dur + 0.05);
   }
 }
-function updateMusic(inside) {
+function updateMusic(inside, dt) {
   const ctx = music.ctx;
   if (!ctx || ctx.state !== 'running') return;
-  const playing = finn && finn.seated && finn.seat.kind === 'stage' && dialogue.npc !== finn;
-  const D = TAVERN.doorOut, dist = Math.hypot(player.pos.x - D.x, player.pos.z - D.z); // outside: heard through the door
-  const vol = !playing ? 0 : inside ? 0.2 : Math.max(0, 0.06 * (1 - dist / 22));
-  music.out.gain.setTargetAtTime(vol, ctx.currentTime, 0.4);
-  if (!playing || vol === 0) { music.on = false; return; }
+  const D = TAVERN.doorOut, dist = Math.hypot(player.pos.x - D.x, player.pos.z - D.z);   // outside: heard through the door
+  const reach = inside ? 1 : Math.max(0, 1 - dist / 26);
+  const away = travel.town;                                                               // visiting another town
+  // Finn alone, when asked (and on his stool)
+  const finnPlays = music.solo > 0 && finn && finn.seated && finn.seat.kind === 'stage' && dialogue.npc !== finn;
+  if (!finnPlays) music.solo = 0;
+  const lute = !finnPlays || away ? 0 : inside ? 0.22 : 0.07 * reach;
+  music.out.gain.setTargetAtTime(lute, ctx.currentTime, 0.4);
+  // the band, while the door is open
+  const bandVol = !tavernOpen() || finnPlays || away ? 0 : inside ? 0.42 : 0.16 * reach * reach;
+  band.gain.gain.setTargetAtTime(bandVol, ctx.currentTime, 0.6);
+  band.filter.frequency.setTargetAtTime(inside ? 18000 : 650, ctx.currentTime, 0.3);     // walls let the low notes through
+  band.silent = bandVol > 0 ? 0 : band.silent + dt;
+  if (bandVol > 0 && band.el.paused) band.el.play().catch(() => {});
+  else if (band.silent > 4 && !band.el.paused) band.el.pause();                           // nobody listening: save the battery
+  if (lute === 0) { music.on = false; return; }
   if (!music.on) { music.on = true; music.next = ctx.currentTime + 0.05; }
   const beat = 30 / music.song.bpm;                       // one eighth note
   while (music.next < ctx.currentTime + 0.2) {
@@ -303,13 +367,15 @@ function updateMusic(inside) {
     if (note) pluck(music.next, note, 0.5, beat * 2.2);
     if (i % 4 === 0) pluck(music.next, music.song.root - 12 + (i % 16 === 8 ? 7 : 0), 0.35, beat * 3.5);
     music.next += beat;
-    if (++music.step % 64 === 0 && Math.random() < 0.3) playSong(oneOf(SONGS)); // now and then, another song
+    music.step++;
+    music.solo--;
   }
 }
 
 // ============================================================
 //  THE FRONT DOOR: E (or Talk) by the door takes you in or out. The screen
-//  fades to black while the game moves you to the room inside.
+//  fades to black while the game moves you to the room inside. Outside the
+//  opening hours the door is barred.
 // ============================================================
 let fadeEl, placeEl, fading = false;
 export function doorNear() {
@@ -317,8 +383,14 @@ export function doorNear() {
   const near = (p) => Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < 1.7;
   return near(TAVERN.doorOut) ? 'in' : near(TAVERN.doorIn) ? 'out' : null;
 }
+// What the prompt by the door says
+export function doorPrompt(which) {
+  if (which === 'out') return 'Go outside';
+  return tavernOpen() ? `Go into the Sleepy Boar (${hoursText()})` : `The Sleepy Boar is ${hoursText()}`;
+}
 export function useDoor(which) {
   if (fading) return;
+  if (which === 'in' && !tavernOpen()) { toast(CLOSING_LINES.shut, 6); return; }
   fading = true;
   endDialogue();
   if (myHorse.state === 'ridden') toggleHorse();               // the horse waits outside
@@ -336,8 +408,29 @@ export function useDoor(which) {
   }, 350);
 }
 
+// Last orders, and closing time: Hilda sees the last drinkers out of the door
+const closing = { warned: null, called: null, showOut: null };
+function closingTime(inside) {
+  const night = Math.floor((nowHours() - 2) / 24);             // which night it is (changes at 2 in the morning)
+  if (inside && isLastOrders() && closing.warned !== night) {
+    closing.warned = night;
+    toast(`🔔 Hilda: "${oneOf(CLOSING_LINES.lastOrders)}"`, 5);
+  }
+  if (!inside || tavernOpen()) { closing.showOut = null; return; }
+  if (closing.called !== night) {
+    closing.called = night;
+    closing.showOut = nowHours() + 0.25;                       // a quarter of an hour to finish your mug
+    toast(`🔔 Hilda: "${oneOf(CLOSING_LINES.closing)}"`, 6);
+  }
+  if (closing.showOut !== null && nowHours() >= closing.showOut && !dialogue.npc) {
+    closing.showOut = null;
+    useDoor('out');
+    setTimeout(() => toast('Hilda bolts the door behind you. Somewhere upstairs, a bed creaks.', 5), 400);
+  }
+}
+
 // ============================================================
-//  EVERY FRAME: the fire and the lamps, effects, music
+//  EVERY FRAME: the fire and the lamps, effects, music, closing time
 // ============================================================
 let finn, lute, statusEl, lastStatus = '';
 export function updateTavern(dt, time) {
@@ -348,8 +441,15 @@ export function updateTavern(dt, time) {
   for (const fl of TAVERN.flames) fl.scaling.set(small * f, small * (f + Math.sin(time * 13 + fl.baseScale * 5) * 0.12), small * f);
   TAVERN.fireLight.intensity = (0.7 + small * 0.5) * f * (0.7 + darkness * 0.6);
   TAVERN.lampLight.intensity = 0.25 + darkness * 0.65;
+  const open = tavernOpen(), door = TAVERN.frontDoor;
+  if (door && door.open !== open) {                           // the front door: ajar while open, shut after hours
+    door.open = open;
+    door.hinge.rotation.y = open ? -0.45 : 0;
+    door.gap.setEnabled(open);
+  }
   updateEffects(inside);
-  updateMusic(inside);
+  updateMusic(inside, dt);
+  closingTime(inside);
   const s = statusText();
   if (s !== lastStatus) { statusEl.textContent = s; statusEl.style.display = s ? 'block' : 'none'; lastStatus = s; }
 }
@@ -359,6 +459,7 @@ export function init() {
   statusEl = document.getElementById('status');
   fadeEl = document.getElementById('fade');
   placeEl = document.getElementById('place');
+  toastEl = document.getElementById('toast');
   finn = npcs.find(n => n.def.schedule === 'bard');
   lute = group();
   lute.parent = finn.rig.body;

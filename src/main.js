@@ -31,12 +31,13 @@ import './world/characters.js';
 import './world/collision.js';
 import { engine, scene } from './engine/engine.js';
 import { flush } from './engine/mesh.js';
+import { disableCulling, updateCulling } from './engine/culling.js';
 import { animals } from './world/animals.js';
 import { advanceTime } from './game/time.js';
 import { updateSky } from './game/sky.js';
 import { updateWeather } from './game/weather.js';
 import { updateEconomy } from './game/economy.js';
-import { npcs, separateNPCs, updateNPC } from './game/npcs.js';
+import { cullNPCs, npcs, separateNPCs, updateNPC } from './game/npcs.js';
 import { updateDialogue } from './game/dialogue.js';
 import { updatePlayer } from './game/player.js';
 import { updateCamera } from './game/camera.js';
@@ -44,8 +45,10 @@ import { updateUI } from './game/ui.js';
 import { updateLedger } from './game/ledger.js';
 import { updateMyHorse, updateTraffic } from './game/traffic.js';
 import { travel } from './game/travel.js';
-import { updateAnimal, updateBees } from './game/wildlife.js';
+import { cullAnimals, updateAnimal, updateBees } from './game/wildlife.js';
+import { player } from './game/npcs.js';
 import { updateTavern } from './game/tavern.js';
+import { updateGuests } from './game/guests.js';
 
 import { init as initTime } from './game/time.js';
 import { init as initSky } from './game/sky.js';
@@ -62,6 +65,7 @@ import { init as initLedger } from './game/ledger.js';
 import { init as initTraffic } from './game/traffic.js';
 import { init as initTravel } from './game/travel.js';
 import { init as initTavern } from './game/tavern.js';
+import { init as initGuests } from './game/guests.js';
 
 // The game modules import each other in cycles, so their setup waits until all
 // of them are loaded, then runs here in the original order.
@@ -80,11 +84,13 @@ initLedger();
 initTraffic();
 initTravel();
 initTavern();
+initGuests();
 
 // ============================================================
 //  MAIN LOOP
 // ============================================================
 let time = 0;
+if (new URLSearchParams(location.search).has('nocull')) disableCulling(); // to compare: draw everything
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 1 / 30); // avoid "teleporting" if the tab stalls
   time += dt;
@@ -98,11 +104,15 @@ engine.runRenderLoop(() => {
   for (const a of animals) updateAnimal(a, dt, time);
   updateBees(time);
   updateTavern(dt, time);
+  updateGuests();
   updateDialogue(dt);
   updateCamera(dt);
   updateSky();
   updateWeather(dt, time);
   updateLedger(dt);
+  updateCulling(player.pos.x, player.pos.z); // what to draw this frame (engine/culling.js)
+  cullNPCs();
+  cullAnimals(animals);
   flush(); // meshes made this frame (traffic, a bought horse...)
   scene.render();
   updateUI();

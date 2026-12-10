@@ -75,7 +75,7 @@ export function buildHome(x, z, facing, P, look) {
   const proxy = [];
   const solid = (geo, color, px, py, pz, collide = true) => {
     const m = add(g, geo, color, px, py, pz);
-    if (collide) addCollider(m);
+    if (collide) addCollider(m, true);
     proxy.push(geo.clone().translate(px, py, pz));
     return m;
   };
