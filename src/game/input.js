@@ -47,6 +47,7 @@ export function init() {
     if (e.code === 'KeyT' && !e.repeat) gameTime.fast = !gameTime.fast;
     if (e.code === 'KeyL' && !e.repeat) toggleLedger();
     if (e.code === 'KeyH' && !e.repeat) toggleHorse();
+    if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) document.body.classList.toggle('hud-hidden'); } // hide the panel, see the view
     if (travel.town && /^Digit[1-9]$/.test(e.code)) townChoose(+e.code.slice(5) - 1);
     if (e.code === 'Escape' && ledgerEl.classList.contains('open')) toggleLedger();
     if (/^Digit[1-9]$/.test(e.code) && dialogue.choicesShown) choose(+e.code.slice(5) - 1);
