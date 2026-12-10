@@ -33,6 +33,7 @@ export function mat(color, emissive = 0, tag = '') {
     m.glowColor = color3(emissive); // emissive at intensity 1 (see glow())
     m.hex = color;
     m.plain = !emissive && !tag;
+    m.maxSimultaneousLights = 6; // sun, sky, forge, bonfire, the tavern hearth
     matCache.set(key, m);
   }
   return m;
@@ -48,6 +49,7 @@ export function glow(m, intensity, hex = null) {
 export const vcMat = new B.StandardMaterial('vertex-colors', scene);
 vcMat.diffuseColor = new B.Color3(1, 1, 1);
 vcMat.specularColor = new B.Color3(0, 0, 0);
+vcMat.maxSimultaneousLights = 6;
 
 // --- nodes ---
 export const group = (name = 'g') => new B.TransformNode(name, scene);

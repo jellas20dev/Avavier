@@ -105,5 +105,4 @@ export const SHOP = {
   'Osric':   [['a linen shirt', 14], ['a wool cloak (not blue)', 30]],
   'Wren':    [['a healing salve', 8], ['a "stronger" tea', 36]],
   'Gerrit':  [['a hunting knife', 24]],
-  'Hilda':   [['a mug of ale', 1], ['a room for the night', 2, 'sleep']],
 };

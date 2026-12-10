@@ -19,6 +19,7 @@ import { dialogue, endDialogue } from './dialogue.js';
 import { isTouch } from './input.js';
 import { passHours } from './trade.js';
 import { goToTown, travel } from './travel.js';
+import { hearNews, restock, serve } from './tavern.js';
 
 // ============================================================
 //  TRAFFIC — carters and riders on the four roads. Carts come from the
@@ -212,10 +213,12 @@ function vehicleArrived(v) {
     const price = Math.round(randIn(...H.price));
     v.paid = H.kind === 'deliver' ? pay(H.acc, T.acc, price, `${cap(H.what)} from ${T.name}`)
                                   : pay(T.acc, H.acc, price, `${cap(H.what)} sold to ${T.name}`);
+    if (H.kind === 'deliver' && v.paid && H.who === 'Hilda') restock(H.what, v.def.name, T.name);
+    else if (v.paid) hearNews(`${v.def.name} ${H.kind === 'deliver' ? 'brought' : 'took'} ${H.what} ${H.kind === 'deliver' ? 'for' : 'from'} ${H.acc.name} today. From ${T.name}, of course.`);
     if (H.kind === 'deliver' && !v.paid) v.def.dialogue[0].unshift(`${H.acc.name} can't pay for the ${CARGO_WORDS[H.cargo]}. Back to ${T.name} they go, then.`);
   } else if (v.type === 'rider' && v.stop) {
     const where = v.stopKind;
-    if (where === 'tavern') pay(T.acc, accOf('Hilda'), Math.round(randIn(2, 6)), 'A meal and a mug for a rider');
+    if (where === 'tavern' && serve('ale')) pay(T.acc, accOf('Hilda'), Math.round(randIn(2, 6)), 'A meal and a mug for a rider');
     if (where === 'stable') pay(T.acc, accOf('Tamsin'), Math.round(randIn(2, 4)), 'Oats and a rub-down for a horse');
     if (where === 'chapel') pay(T.acc, CHAPEL, Math.round(randIn(1, 3)), 'Alms from a traveler');
   }

@@ -8,6 +8,7 @@ import { cap, roleLabel } from '../world/households.js';
 import { HOUSEHOLDS } from '../world/lots.js';
 import { gameTime } from './time.js';
 import { climate } from './weather.js';
+import { cellar, dailyBrew, serve } from './tavern.js';
 
 // ============================================================
 //  ECONOMY — every grown-up has a purse, maybe a bank account and debts,
@@ -173,11 +174,15 @@ function endOfDay(dayIndex) {
     if (erand() < 0.02) buy(acc, 'repairs');
     if (erand() < 0.02) buy(acc, 'ironwork');
     if (erand() < (c.season === 'winter' ? 0.08 : 0.03)) buy(acc, erand() < 0.5 ? 'remedy' : 'tonic');
-    if (acc.social && acc.purse > dailyNeed(acc) * 3 && erand() < 0.55) buy(acc, 'ale', erange(1, 4));
+    if (acc.social && acc.purse > dailyNeed(acc) * 3 && erand() < 0.55) { // an evening at the Sleepy Boar, if there's ale
+      const mugs = erange(1, 4);
+      if (cellar.ale >= mugs && buy(acc, 'ale', mugs)) { serve('ale', mugs); if (erand() < 0.15) serve('cheese'); }
+    }
     if (c.restDay && acc.purse > 6) pay(acc, CHAPEL, acc.tier === 'wealthy' ? 3 : 1, 'Tithe');
   }
   // whoever meant to go to the Counting House today and didn't make it goes before closing
   if (!c.restDay) for (const acc of ACCOUNTS) if (acc.errand && acc.npc) bankVisit(acc);
+  dailyBrew(c.season);
   if (c.day === CALENDAR.daysPerMonth) endOfMonth();
 }
 

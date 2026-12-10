@@ -11,7 +11,7 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
 
 ## Técnica
 - Sem build: **Babylon.js 9.38.1** carregado como global `BABYLON` pelo CDN jsdelivr (`<script>` no `<head>` do `index.html`). O código do jogo são **módulos ES** em `src/`, e o `index.html` só tem CSS, HTML e `<script type="module" src="src/main.js">`.
-- Módulos ES não rodam em `file://`: para abrir localmente é preciso um servidor HTTP (no GitHub Pages funciona normalmente).
+- Módulos ES não rodam em `file://`. No PC o usuário joga localmente com **`npm run dev`**: o `dev.js` é um servidor estático sem dependências (porta 5173, `PORT=` muda, sem cache) e abre o navegador. O `package.json` só tem esse script; não há build nem `node_modules`.
 - Repositório: `jellas20dev/Avavier`. O site é https://jellas20dev.github.io/Avavier/ e o GitHub Pages publica a branch `main` a cada push.
 - Commits terminam com `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Depois do push, confirmar o deploy com `gh api repos/jellas20dev/Avavier/pages/builds/latest` e com `curl` no site, procurando algum identificador novo (num arquivo de `src/`, não só no HTML).
@@ -40,10 +40,11 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
    - `towns.js`: `MONEY_LINES`; `TOWNS` (Thornwick ao sul, Highcairn ao norte, Ironhollow a leste, Fernwatch a oeste, com notícias, mercadorias, passagem e estalagem), `HAUL` (o que os carroceiros entregam ou coletam, de quem, onde param, por estação), `HORSES` (raças à venda) e `RIDERS`.
 3. `world/` (constrói a vila ao ser importado):
    - `common.js`: `rand`, `SPOTS`, a disposição das estradas, `lanePt(road, t, o)` e `ROAD_END` (116); as estradas continuam como trilhas até t 290, com placas para cada cidade.
-   - `decor.js` (instancing, flores, placas), `ground.js` (chão, praça de raio 20, 4 estradas), `buildings.js` (`makeHouse`, só para taverna, capela e banco; chaminés).
+   - `decor.js` (instancing, flores, placas), `ground.js` (chão, praça de raio 20, 4 estradas), `buildings.js` (`makeHouse`, só para taverna, capela e banco; chaminés). Com `hollow: true` (só a taverna) o térreo vira um cômodo de verdade, com paredes-painel, porta aberta e colisores; tudo acima do térreo vai em `g.upper` (grupo `dynamic`, fora do `mergeStatic`), que o jogo esconde quando você entra.
    - `planner.js`: `planHome(h)` calcula cômodos e m² a partir da família (salão, despensa, quartos por idade/sexo, parlour/loft para sobra, `TRADE_ROOMS`: ala de ofício na frente ou puxado nos fundos) e decide 1 ou 2 andares (idosos sempre térreo). `describeHome` gera o texto do livro-razão.
    - `homes.js`: `buildHome` (sobrado com balanço, ala em L com vitrine, puxado, chaminé no salão, proxy invisível para a câmera).
    - `households.js` (`makeHousehold`, `HOUSES`, `HOUSEHOLDS`, `LOTS` a 45/67/89 ao longo de cada estrada, 17 do eixo), `animals.js`, `lots.js` (`buildLot`: cerca, jardim, horta, animais).
+   - `tavern.js`: `furnishTavern` monta o interior da The Sleepy Boar (balcão com barris e prateleiras, lareira com `PointLight` e a cabeça de javali, 3 mesas com bancos, mesa redonda, banquetas do balcão, escada para os quartos, lampiões, quadro de avisos) e preenche `TAVERN`: `seats` (19 lugares), `bar` (Hilda), `stage` (Finn), `stairs`, `doorIn`/`doorOut`, `standing`, `upper`, `flames`, `fireLight`. `inTavern(x, z)` diz se um ponto está dentro. Sem `rand()`.
    - `landmarks.js` (taverna, capela, forja, fazenda, portão em z 101, banca de ervas), `plaza.js` (poço, bancas, bancos, lampiões), `trees.js`, `bank.js` (Casa de Contagem), `models.js` (`horseModel`, `animateHorse`, `cartModel`, `sitPose`), `stable.js` (estábulo e piquete, fora do portão).
    - `places.js`: `PLACES` (TAVERN, CHAPEL, PLAZA, BANK…); cada lugar sabe como chegar a uma estrada (`path`, `road`, `t`).
    - `merge.js`: chama `mergeStatic()` quando a vila está pronta.
@@ -77,6 +78,13 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
      - Cavalo do jogador: `myHorse`, `buyHorse`/`sellHorse`, `toggleHorse` (H ou botão 🐎; se o cavalo estiver longe, ele vem trotando).
    - `travel.js`: `goToTown` e `leaveTown` passam as horas da viagem; a cidade é o painel `#journey` (`renderTown`), e o tempo para enquanto você está lá.
    - `wildlife.js`: `updateAnimal`, `updateBees`.
+   - `tavern.js` (dados em `data/tavern.js`: `MENU`, `CELLAR`, `RESTOCK`, `HOUSE_BREW`, `STEWS`, `SONGS`, `MYSTERY_RUMORS`, falas):
+     - Lugares: o lugar `tavern` é do tipo `'seat'` (`claimSeat`, `leaveSeat`, `poseSeated`); quem não acha lugar fica em pé no corredor. Hilda fica atrás do balcão e sobe a escada à noite; Finn toca no palco das 18h à meia-noite. `buildRoute` não sai na rua para andar dentro do mesmo prédio (`building` + `inner` nos lugares).
+     - Adega (`cellar`): os moradores bebem ~30 canecas/dia (`endOfDay`), Hilda fabrica um pouco, e as carroças de Thornwick (cerveja) e Highcairn (queijo) reabastecem em `vehicleArrived`. Sem cerveja, ninguém compra.
+     - Efeitos no jogador (`effects`, `speedFactor`, `wobble`): bem alimentado (+10% de velocidade), aquecido, descansado (quarto), alto/bêbado (anda torto, a câmera balança), com frio (abaixo de 2 °C, fora e sem estar aquecido: −15%). Aparecem em `#status` no HUD.
+     - Escolhas: o menu da Hilda (submenu via `dialogue.sub`), fofoca (`gossip`, feita do estado real: dívidas, quem é rico, idas ao banco, o que as carroças trouxeram, notícias das cidades, festival chegando, mistérios tarde da noite), rodada para a casa, quarto; com os fregueses: pagar uma bebida (e ouvir fofoca) e dados (2c); com o Finn: pedir uma música.
+     - Música: Web Audio, alaúde tocado nota a nota (escala pentatônica, semente pelo título da música); só começa depois de um clique ou tecla.
+     - Por dentro: `climate.indoors` liga a vista de casa de bonecas (a câmera sobe e olha de cima, sem colisão) e esconde chuva e neve.
 5. `main.js`: imports na ordem, chamadas dos `init`, e o loop (`engine.runRenderLoop`, com `flush()` antes de `scene.render()`).
 
 ## O que já existe (em ordem)
@@ -92,6 +100,7 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
 7. Casas planejadas pela família: cômodos e área (≈55–210 m²) vêm de quem mora e do ofício; o valor da casa é proporcional à área.
 8. Tráfego e viagem: carroças das 4 cidades vizinhas entregam ou coletam carga (com dinheiro de verdade, que aparece no livro-razão), cavaleiros passam ou param, e há a diligência da praça. O jogador viaja de carona, a pé ou a cavalo (pelo fim de qualquer estrada) e compra cavalos no estábulo.
 9. Migração para **Babylon.js** com o código dividido em módulos ES (`src/`); visual igual ao da versão Three.js, com menos draw calls (personagens e animais juntados em poucas malhas).
+10. **Tavern update:** a The Sleepy Boar tem interior com fregueses sentados, Hilda no balcão, Finn tocando alaúde (com som), cardápio por estação com efeitos reais (comida, calor, bebida, frio), adega abastecida pelas carroças, fofoca tirada da simulação, dados e rodadas.
 
 ## Testes (Windows, sem Python, com node disponível)
 - Sintaxe: `node --check` em cada arquivo de `src/`.
@@ -122,4 +131,4 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
   - outros povos e regiões;
   - magia.
 - Desempenho no celular: cerca de 50 NPCs, cerca de 40 animais e partículas de clima. Vale testar.
-- Pontos fracos conhecidos: na tempestade o céu ainda fica meio azulado; no festival a multidão esconde a fogueira; o dinheiro compra pouco além do quarto, cavalos e passagens.
+- Pontos fracos conhecidos: na tempestade o céu ainda fica meio azulado; no festival a multidão esconde a fogueira; o dinheiro compra pouco além do quarto, cavalos e passagens; na taverna os lampiões ficam pendurados no nada quando o teto some, e as pessoas sentadas não têm joelhos (perna reta).

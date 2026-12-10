@@ -2,16 +2,21 @@ import { NPCS } from '../data/npcs.js';
 import { GATE_Z, SPOTS, pick } from './common.js';
 import { buildInstances } from './decor.js';
 import { HOUSES, ROAD_IDS } from './lots.js';
+import { TAVERN } from './tavern.js';
 
 // ============================================================
 //  PLACES — where people go during the day. Each place knows how to walk
 //  from it to a road (path + road + t = distance along the road).
 // ============================================================
 const pt = (x, z) => ({ x, z });
-export const TAVERN_PLACE = { kind: 'wander', x: -23, z: -16.5, radius: 3.5, path: [pt(-23, -16.5), pt(-22, -14)], road: 3, t: 22 };
+// The tavern: patrons walk in the door and take a free seat (see game/tavern.js).
+// `building` + `inner` (how many path points are indoors) let people move
+// around inside without walking out to the road and back.
+const T = TAVERN, tavernDoor = [pt(T.doorIn.x, T.doorIn.z), pt(T.doorOut.x, T.doorOut.z), pt(-22, -15)];
+export const TAVERN_PLACE = { kind: 'seat', x: T.doorIn.x, z: T.doorIn.z, path: tavernDoor, road: 3, t: 22, building: 'tavern', inner: 1 };
 export const CHAPEL_PLACE = { kind: 'wander', x: 24, z: -11, radius: 5, path: [pt(24, -11)], road: 2, t: 24, faceTo: pt(28, -18.5) };
 export const PLAZA_PLACE  = { kind: 'wander', x: 0, z: 0, radius: 14, path: [pt(0, 12)], road: 1, t: 12 };
-const TAVERN_INSIDE = { kind: 'inside', x: -24, z: -20.3, path: [pt(-24, -20.3), pt(-22, -15)], road: 3, t: 22 };
+const TAVERN_INSIDE = { kind: 'inside', x: T.stairs.x, z: T.stairs.z, path: [pt(T.stairs.x, T.stairs.z), ...tavernDoor], road: 3, t: 22, building: 'tavern', inner: 2 }; // up the stairs
 export const BANK_PLACE   = { kind: 'wander', x: 12.5, z: -18.6, radius: 1.6, path: [pt(12.5, -18.6), pt(4, -18.6)], road: 0, t: 18.6, faceTo: pt(10, -20) };
 const BANK_INSIDE  = { kind: 'inside', x: 12.5, z: -21.6, path: [pt(12.5, -21.6), pt(12.5, -18.6), pt(4, -18.6)], road: 0, t: 18.6 };
 const CHAPEL_INSIDE = { kind: 'inside', x: 28, z: -18.3, path: [pt(28, -18.3), pt(26.5, -15)], road: 2, t: 26.5 };
@@ -47,6 +52,10 @@ for (const def of NPCS) {
   }
   const home = def.spot === 'tavern' ? TAVERN_INSIDE : def.spot === 'chapel' ? CHAPEL_INSIDE
              : def.spot === 'bank' ? BANK_INSIDE : def.spot === 'stable' ? STABLE_INSIDE : pick(HOUSES).inside;
+  if (def.schedule === 'innkeeper') { // behind the bar, inside
+    const B = T.bar, end = pt(B.x + 3.7, B.z), aisle = pt(B.x + 3.7, B.z + 2.05);
+    work = { kind: 'stand', x: B.x, z: B.z, rot: B.rot, path: [pt(B.x, B.z), end, aisle, ...tavernDoor], road: 3, t: 22, building: 'tavern', inner: 4 };
+  }
   def.places = { work, home };
 }
 

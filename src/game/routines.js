@@ -98,6 +98,9 @@ function reversePath(path) {
   return rev;
 }
 export function buildRoute(from, to) {
+  if (from.building && from.building === to.building) { // across the same building: no need to go out
+    return [...from.path.slice(0, from.inner).map(p => ({ ...p })), ...reversePath(to.path.slice(0, to.inner))];
+  }
   const pts = from.path.map(p => ({ ...p }));
   pts.push(roadPoint(from.road, from.t));
   if (from.road !== to.road) {

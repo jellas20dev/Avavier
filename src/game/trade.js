@@ -6,6 +6,7 @@ import { oneOf } from './npcs.js';
 import { dialogue, endDialogue } from './dialogue.js';
 import { isTouch } from './input.js';
 import { buyHorse, myHorse, sellHorse, vehicleChoices } from './traffic.js';
+import { tavernChoices } from './tavern.js';
 
 // ============================================================
 //  TRADING WITH THE TRAVELER: shop and bank choices at the end of a talk
@@ -85,7 +86,8 @@ export function choicesFor(n) {
     else out.push({ label: `Sell ${myHorse.owned.name} back (${money(HORSES[myHorse.owned.breed].price / 2)})`, run: () => sellHorse(n) });
   }
   if (n.isVehicle) out.push(...vehicleChoices(n));
-  if (out.length) out.push({ label: 'Leave', run: null });
+  else out.push(...tavernChoices(n));
+  if (out.length && out.at(-1).label !== 'Back') out.push({ label: 'Leave', run: null });
   return out;
 }
 

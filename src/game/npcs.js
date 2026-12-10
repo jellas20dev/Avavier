@@ -11,6 +11,8 @@ import { climate } from './weather.js';
 import { bankVisit, dailyNeed } from './economy.js';
 import { buildRoute, desiredPlace } from './routines.js';
 import { dialogue } from './dialogue.js';
+import { claimSeat, leaveSeat, patronLine, poseSeated } from './tavern.js';
+import { TAVERN } from '../world/tavern.js';
 
 export let player;
 // how long ago the jump key was pressed / the player stood on something (coyote time)
@@ -26,6 +28,7 @@ export const isVisible = (n) => !n.hidden && n.hideTimer <= 0;
 //  NPC AI
 // ============================================================
 function startTrip(n, key) {
+  leaveSeat(n); // stands up from the bench first
   const from = n.places[n.placeKey], to = n.places[key];
   n.route = buildRoute(from, to);
   if (n.hidden) { // leaving the house: step out of the door
@@ -67,6 +70,7 @@ export function updateNPC(n, dt, time) {
   if (!isVisible(n)) return;
 
   const place = n.places[n.placeKey];
+  if (n.seated) { n.vel.set(0, 0, 0); poseSeated(n, time); return; } // on a tavern bench (talking too)
   const toPX = player.pos.x - n.pos.x, toPZ = player.pos.z - n.pos.z;
   const playerDist = Math.hypot(toPX, toPZ);
   const boost = gameTime.fast ? 3 : 1; // walk faster while time is fast-forwarded
@@ -99,6 +103,21 @@ export function updateNPC(n, dt, time) {
     if (dist > 0.3) { dirX = tx / dist; dirZ = tz / dist; } else face = place.rot;
   } else if (place.kind === 'inside') {
     n.hidden = true;
+  } else if (place.kind === 'seat') { // the tavern: find a free seat and sit down
+    if (!n.seat && (n.seatTry = (n.seatTry ?? 0) - dt) <= 0) { n.seat = claimSeat(n); n.seatTry = 4; }
+    if (n.seat) {
+      const s = n.seat, tx = s.x - n.pos.x, tz = s.z - n.pos.z, dist = Math.hypot(tx, tz);
+      n.seatWalk = (n.seatWalk ?? 0) + dt;
+      if (dist < 0.25 || n.seatWalk > 8) { n.pos.set(s.x, 0, s.z); n.seated = true; n.seatWalk = 0; } // squeezes past the table if need be
+      else if (playerDist > 0.9) { dirX = tx / dist; dirZ = tz / dist; }
+    } else if (n.wait > 0) n.wait -= dt;
+    else {                                  // no free seat: stand about in the aisle
+      if (!n.target) pickTarget(n, TAVERN.standing);
+      if (n.target) {
+        const tx = n.target.x - n.pos.x, tz = n.target.z - n.pos.z, dist = Math.hypot(tx, tz);
+        if (dist < 0.3) { n.target = null; n.wait = 3 + Math.random() * 6; } else { dirX = tx / dist; dirZ = tz / dist; }
+      }
+    }
   } else if (n.wait > 0) n.wait -= dt;
   else {
     if (!n.target) pickTarget(n, place);
@@ -145,7 +164,7 @@ export function updateNPC(n, dt, time) {
 
 // NPCs keep a little personal space (so crowds don't melt into one blob)
 export function separateNPCs() {
-  const vis = npcs.filter(isVisible);
+  const vis = npcs.filter(n => isVisible(n) && !n.seated);
   for (let i = 0; i < vis.length; i++) {
     for (let j = i + 1; j < vis.length; j++) {
       const a = vis[i], b = vis[j], dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
@@ -164,6 +183,8 @@ export function contextLine(n) {
   const h = gameTime.hour, c = gameTime.cal, night = h >= 21 || h < 5;
   if (n.def.schedule === 'watcher' && c.fullMoon && night) return 'Look at the water, child. Look! I told them. I told them all.';
   const f = c.festival, w = climate, kid = ['child', 'teen'].includes(n.def.schedule);
+  const thanks = patronLine(n);
+  if (thanks) return thanks;
   if (f && h >= f.from - 4 && h < f.to) return f.line;
   if (n.placeKey === 'bank') return oneOf(MONEY_LINES.queue);
   if (night) {

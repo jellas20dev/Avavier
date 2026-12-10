@@ -18,6 +18,7 @@ export function startDialogue(n) {
   dialogue.lines = ctx ? [ctx, ...base] : base;
   dialogue.index = 0;
   dialogue.shown = 0;
+  dialogue.sub = null; // e.g. Hilda's menu
   dialogue.choices = choicesFor(n);
   hideChoices();
   n.talkCount++;

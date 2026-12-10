@@ -116,7 +116,7 @@ const wrap = (v, c) => v - c > FALL_BOX / 2 ? v - FALL_BOX : v - c < -FALL_BOX /
 function updateFall(dt, time) {
   const cx = player.pos.x, cz = player.pos.z;
   const nRain = Math.floor(RAIN_N * Math.min(1, climate.rain * 1.2));
-  rainLines.setEnabled(nRain > 20);
+  rainLines.setEnabled(nRain > 20 && !climate.indoors); // no rain inside the tavern (it has no ceiling while you're in)
   if (nRain > 20) {
     const out = rainPos;
     for (let i = 0; i < RAIN_N; i++) {
@@ -131,7 +131,7 @@ function updateFall(dt, time) {
     rainLines.updateVerticesData(B.VertexBuffer.PositionKind, out);
   }
   const nSnow = Math.floor(SNOW_N * Math.min(1, climate.snow * 1.2));
-  snowPoints.setEnabled(nSnow > 20);
+  snowPoints.setEnabled(nSnow > 20 && !climate.indoors);
   if (nSnow > 20) {
     const out = snowPos;
     for (let i = 0; i < SNOW_N; i++) {

@@ -9,6 +9,7 @@ import { isVisible, jump, npcs, player } from './npcs.js';
 import { dialogue } from './dialogue.js';
 import { joy, keys, view } from './input.js';
 import { myHorse, rideCart, traffic } from './traffic.js';
+import { speedFactor, wobble } from './tavern.js';
 
 let moveDir;
 
@@ -23,9 +24,14 @@ export function updatePlayer(dt, time) {
   const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
   moveDir.set(-sy * forward + cy * strafe, 0, -cy * forward - sy * strafe);
   if (moveDir.lengthSq() > 0) moveDir.normalize();
+  const sway = H ? 0 : wobble(time);       // one ale too many: you weave as you walk
+  if (sway && moveDir.lengthSq() > 0) {
+    const sx = moveDir.x, sz = moveDir.z, cs = Math.cos(sway), sn = Math.sin(sway);
+    moveDir.set(sx * cs + sz * sn, 0, -sx * sn + sz * cs);
+  }
 
   const running = keys.ShiftLeft || keys.ShiftRight || Math.hypot(joy.x, joy.y) > 0.95; // joystick pushed all the way = run
-  const targetSpeed = running ? (H?.run ?? CFG.runSpeed) : (H?.walk ?? CFG.walkSpeed);
+  const targetSpeed = (running ? (H?.run ?? CFG.runSpeed) : (H?.walk ?? CFG.walkSpeed)) * (H ? 1 : speedFactor());
   const k = 1 - Math.exp(-(player.grounded ? CFG.groundAccel : CFG.airAccel) * dt);
   player.vel.x += (moveDir.x * targetSpeed - player.vel.x) * k;
   player.vel.z += (moveDir.z * targetSpeed - player.vel.z) * k;

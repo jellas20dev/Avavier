@@ -6,6 +6,7 @@ import { npcs } from './npcs.js';
 import { dialogue } from './dialogue.js';
 import { interaction } from './input.js';
 import { PLAYER_ITEMS } from './trade.js';
+import { cellar, stewOfTheDay } from './tavern.js';
 
 export let ledgerEl;
 let ledgerSheet;
@@ -44,6 +45,7 @@ function sheetHTML(a) {
   html += row('Animals', animals);
   html += row('Owns', a.items.map(([n, v]) => v ? `${n} (${money(v)})` : n).join(', '));
   if (a === PLAYER_ACC) html += row('Bag', PLAYER_ITEMS.join(', ') || 'empty');
+  if (a.name === 'Hilda') html += row('Cellar', `${cellar.ale} mugs of ale, ${cellar.cider} of cider, ${cellar.cheese} cheeses · stew today: ${stewOfTheDay()}`);
   html += row('Income', income) + row('Today', errand);
   if (a.log.length) {
     html += '<table class="log">' + a.log.map(l =>

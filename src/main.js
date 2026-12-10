@@ -45,6 +45,7 @@ import { updateLedger } from './game/ledger.js';
 import { updateMyHorse, updateTraffic } from './game/traffic.js';
 import { travel } from './game/travel.js';
 import { updateAnimal, updateBees } from './game/wildlife.js';
+import { updateTavern } from './game/tavern.js';
 
 import { init as initTime } from './game/time.js';
 import { init as initSky } from './game/sky.js';
@@ -60,6 +61,7 @@ import { init as initTrade } from './game/trade.js';
 import { init as initLedger } from './game/ledger.js';
 import { init as initTraffic } from './game/traffic.js';
 import { init as initTravel } from './game/travel.js';
+import { init as initTavern } from './game/tavern.js';
 
 // The game modules import each other in cycles, so their setup waits until all
 // of them are loaded, then runs here in the original order.
@@ -77,6 +79,7 @@ initTrade();
 initLedger();
 initTraffic();
 initTravel();
+initTavern();
 
 // ============================================================
 //  MAIN LOOP
@@ -94,6 +97,7 @@ engine.runRenderLoop(() => {
   separateNPCs();
   for (const a of animals) updateAnimal(a, dt, time);
   updateBees(time);
+  updateTavern(dt, time);
   updateDialogue(dt);
   updateCamera(dt);
   updateSky();

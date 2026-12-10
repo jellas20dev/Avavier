@@ -5,11 +5,13 @@ import { Vec3 } from '../engine/vec3.js';
 import { GATE_Z, SPOTS, cyl, makeSign, pick, spotFrom } from './common.js';
 import { GREENS, boundary, flowerBed, scatter } from './decor.js';
 import { BEAM, CHIMNEYS, STONE, WOOD, makeHouse } from './buildings.js';
+import { furnishTavern } from './tavern.js';
 
 // --- Tavern: "The Sleepy Boar" (north-west corner) ---
 {
   const w = 13, d = 9;
-  const g = makeHouse({ x: -24, z: -25, facing: [0, 1], w, d, h: 7, wall: 0xe8d9b5, roof: 0x6e4b3a, twoStory: true });
+  const g = makeHouse({ x: -24, z: -25, facing: [0, 1], w, d, h: 7, wall: 0xe8d9b5, roof: 0x6e4b3a, twoStory: true, hollow: true });
+  furnishTavern(g, w, d, g.floorHeight);
   const sign = makeSign('The Sleepy Boar', 3.6, 0.8);
   sign.position.set(0, 2.95, d / 2 + 0.1);
   sign.parent = g;

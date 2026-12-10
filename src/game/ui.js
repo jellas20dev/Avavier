@@ -12,6 +12,7 @@ import { dialogue, nearestNPC, promptEl } from './dialogue.js';
 import { interaction, isTouch, talkBtn } from './input.js';
 import { actors, myHorse } from './traffic.js';
 import { roadEnd, travel, travelHours } from './travel.js';
+import { inTavern } from '../world/tavern.js';
 
 let tmp;
 let clockEl;
@@ -30,8 +31,9 @@ export function updateUI() {
   const pText = `👛 ${money(P.purse)}${P.hasAccount ? ' · 🏦 ' + money(P.bank) : ''}${P.debt ? ' · owe ' + money(P.debt) : ''}`;
   if (pText !== lastPurseText) { purseEl.textContent = pText; lastPurseText = pText; }
 
-  const all = actors();
-  const labelled = new Set(all.filter(isVisible)
+  const all = actors(), playerIn = inTavern(player.pos.x, player.pos.z);
+  const sameSide = (n) => inTavern(n.pos.x, n.pos.z) === playerIn; // no names through the tavern walls
+  const labelled = new Set(all.filter(n => isVisible(n) && sameSide(n))
     .map(n => [n, player.pos.distanceTo(n.pos)]).sort((a, b) => a[1] - b[1]).slice(0, MAX_LABELS).map(([n]) => n));
   for (const n of all) {
     const dist = player.pos.distanceTo(n.pos);

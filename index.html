@@ -16,6 +16,7 @@
   #clock { font-size: 13px; color: #f3e9d2; margin-bottom: 2px; }
   #weather { font-size: 12px; color: #d8e4f0; margin-bottom: 2px; }
   #purse { font-size: 12px; color: #ffe6a0; margin-bottom: 6px; }
+  #status { font-size: 12px; color: #f0d0b0; margin: -4px 0 6px; display: none; }
   #dlg-choices { display: none; margin-top: 8px; }
   #dlg-choices button {
     display: block; width: 100%; text-align: left; margin: 3px 0; padding: 5px 10px; pointer-events: auto;
@@ -97,7 +98,7 @@
   #btn-jump { right: 28px; bottom: 36px; width: 84px; height: 84px; }
   #btn-time { right: 12px; top: 12px; width: 48px; height: 48px; font-size: 18px !important; }
   body.touch #clock { font-size: 11px; margin: 2px 0 0; }
-  body.touch #weather, body.touch #purse { font-size: 11px; margin: 0; }
+  body.touch #weather, body.touch #purse, body.touch #status { font-size: 11px; margin: 0; }
   #btn-ledger { right: 12px; top: 68px; width: 48px; height: 48px; font-size: 18px !important; }
   #btn-talk { right: 128px; bottom: 96px; width: 68px; height: 68px; opacity: .35; }
   #btn-talk.active { opacity: 1; border-color: #ffd76a; color: #ffd76a; }
@@ -133,6 +134,7 @@
   <div id="clock"></div>
   <div id="weather"></div>
   <div id="purse"></div>
+  <div id="status"></div>
   <div class="desktop-only">
     <b>WASD</b> / arrows: move &nbsp; <b>Shift</b>: run &nbsp; <b>Space</b>: jump &nbsp; <b>E</b>: talk<br>
     <b>Mouse</b>: rotate camera &nbsp; <b>Wheel</b>: zoom &nbsp; <b>Esc</b>: release mouse &nbsp; <b>T</b>: fast-forward time &nbsp; <b>L</b>: ledger &nbsp; <b>H</b>: horse
