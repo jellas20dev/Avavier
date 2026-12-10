@@ -10,30 +10,44 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
 - Gosta de sistemas que gerem histórias por conta própria: rotinas, economia, clima e personalidades.
 
 ## Técnica
-- Tudo fica em um único **`index.html`** (cerca de 3.500 linhas), sem build: **Three.js r160** via import map (CDN jsdelivr).
-- Repositório: `jellas20dev/Avavier`, branch `main`. O site é https://jellas20dev.github.io/Avavier/, publicado pelo GitHub Pages a cada push.
+- Sem build: **Babylon.js 9.38.1** carregado como global `BABYLON` pelo CDN jsdelivr (`<script>` no `<head>` do `index.html`). O código do jogo são **módulos ES** em `src/`, e o `index.html` só tem CSS, HTML e `<script type="module" src="src/main.js">`.
+- Módulos ES não rodam em `file://`: para abrir localmente é preciso um servidor HTTP (no GitHub Pages funciona normalmente).
+- Repositório: `jellas20dev/Avavier`. O site é https://jellas20dev.github.io/Avavier/ e o GitHub Pages publica a branch `main` a cada push.
 - Commits terminam com `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- Depois do push, confirmar o deploy com `gh api repos/jellas20dev/Avavier/pages/builds/latest` e com `curl` no site, procurando no HTML algum identificador novo.
+- Depois do push, confirmar o deploy com `gh api repos/jellas20dev/Avavier/pages/builds/latest` e com `curl` no site, procurando algum identificador novo (num arquivo de `src/`, não só no HTML).
 
-## Mapa do index.html (seções na ordem do arquivo, marcadas com `// ====`)
-1. CSS e HTML: HUD (`#place`, `#clock`, `#weather`, `#purse`), diálogo (`#dlg-choices`), livro-razão (`#ledger`), controles de toque.
-2. `CFG`: velocidades e duração do dia (24 min reais).
-3. `NPCS`: os 18 personagens especiais (Tamsin, a estribeira, é a mais nova), com aparência, falas, `schedule`, `spot` e `access`.
-4. Tabelas dos moradores: nomes, `PROFESSIONS` (12), `INTERESTS`, `FLOWERS`, `TREES` (com cores por estação em `keys`), `ANIMALS`, temperamentos e falas.
-5. `CALENDAR` e `calendarInfo()`: calendário lunar de 13 meses × 28 dias, começando no Ano 21. A lua cheia cai no dia 15 e o Lightsday é o dia de descanso.
-6. Clima: `SEASONS`, `MONTH_CLIMATE`, `WEATHER`, `FESTIVALS`, `JOB_SEASONS`, `INDOOR_JOBS`, `WEATHER_LINES`, `SEASON_WORK`.
-7. Dinheiro: `money()`, em que 1 coroa (cr) = 20 pratas (s) = 240 cobres (c), e todo valor no código é contado em cobre. Tabelas `PRICES`, `JOB_PAY`, `PAY_SEASON`, `TIERS`, `TOOLS`, `VALUABLES`, `GOODS` (quem vende o quê), `SPECIAL_ACCOUNTS`, `SHOP` e `MONEY_LINES`.
-   - Estradas para fora: `TOWNS` (Thornwick ao sul, Highcairn ao norte, Ironhollow a leste, Fernwatch a oeste, com notícias, mercadorias, passagem e estalagem), `HAUL` (o que os carroceiros entregam ou coletam, de quem, onde param, por estação), `HORSES` (raças à venda) e `RIDERS` (cavaleiro, mensageiro, mercador, peregrino).
-8. Cena e helpers:
-   - `mat(color, emissive, tag)` guarda os materiais em cache por cor. A `tag` cria uma cópia separada, usada em telhados, grama e folhagem para que a neve não pinte roupas.
-   - Outros helpers: `add`, `rand` (com semente fixa, para a vila sair sempre igual), colisores AABB e `SPOTS`.
-9. Mundo:
-   - As estradas continuam como trilhas até t 290, com placas para cada cidade. `lanePt(road, t, o)` dá um ponto na pista (o = lado) e `ROAD_END` (116) marca onde começa a viagem.
-   - Base: instancing (`scatter` / `buildInstances`), flores, chão e estradas (4 estradas a partir da praça, de raio 20). Lotes a 45/67/89 ao longo de cada estrada, 17 do eixo; portão em z 101.
-   - Casas dos moradores: `planHome(h)` calcula cômodos e m² a partir da família (salão, despensa, quartos por idade/sexo, parlour/loft para sobra, `TRADE_ROOMS`: ala de ofício na frente ou puxado nos fundos) e decide 1 ou 2 andares (idosos sempre térreo). `buildHome` constrói a planta (sobrado com balanço, ala em L com vitrine, puxado, chaminé no salão) com um proxy invisível para a câmera. `describeHome` gera o texto do livro-razão. Lotes em `LOTS` (as árvores não nascem neles).
-   - `makeHouse` (caixa simples) ficou só para taverna, capela e banco.
-   - Famílias: `makeHousehold`, `buildLot(g, P, lot, h)`, `placeResidents`, com `HOUSES` (cada um com `plan`) e `HOUSEHOLDS`.
-   - Construções:
+### Convenções do motor (`src/engine/`)
+- `engine.js`: `B` (= BABYLON), `canvas`, `engine`, `scene` com **`useRightHandedSystem = true`** (as coordenadas são as mesmas da antiga versão Three.js), `camera`, luzes `hemi`/`sun`, `shadows`, `setLights(sol, hemi)` (converte intensidades no estilo Three) e `toScreen(x, y, z)` para os rótulos.
+- `geometry.js`: classe `Geo` (triângulos soltos, flat shading) com geradores `box`, `cylinder`, `cone`, `icosahedron`, `sphere`, `torus`, `plane`, `circle`, `extrude`, `prism`, `merge`. As faces ficam anti-horárias vistas de fora; `triIndices` inverte na hora de mandar para a GPU, por causa do modo destro.
+- `mesh.js`:
+  - `mat(color, emissive, tag)` guarda os materiais em cache por cor. A `tag` cria uma cópia separada, usada em telhados, grama e folhagem para que a neve não pinte roupas. `glow` acende o emissivo; `liveColor` marca cores que mudam com o clima.
+  - `group`, `meshOf`, `add`: as malhas nascem **sem buffers na GPU** (`srcGeo`). `mergeStatic()` junta as estáticas (cores lisas viram uma malha só com cor por vértice); `flush()`/`realize()` sobem o resto; `bake(root, keep)` junta as peças de um modelo (personagens, animais, cavalos, carroças).
+  - Thin instances (`scatter`/`buildInstances`) precisam de uma `Geo` própria por malha (`clone()`), porque os buffers de instância ficam na geometria.
+  - Colisores AABB (`addCollider`, `colliders`), `camBlockers`/`proxyMesh` (a câmera usa `pickWithRay`), `toWorld`, `worldMatrix`, `dispose`.
+- `vec3.js`: `Vec3` simples para posições de NPCs e jogador.
+- Para esconder use `setEnabled(false)`, não `.visible`.
+
+## Mapa dos módulos (`src/`)
+**Ordem importa:** o `main.js` importa os módulos de dados e de mundo numa ordem fixa, porque o `rand()` com semente fixa decide o layout da vila. Qualquer coisa nova que use `rand()` antes do fim do mundo, ou uma troca de ordem, muda a vila inteira. A economia e o jogo usam outro gerador, `erand()`. A camada de mundo nunca importa a camada de jogo.
+
+1. `config.js`: `CFG`, com velocidades e duração do dia (24 min reais).
+2. `data/`:
+   - `npcs.js`: `NPCS`, os 18 personagens especiais (Tamsin, a estribeira, é a mais nova), com aparência, falas, `schedule`, `spot` e `access`.
+   - `villagers.js`: nomes, `PROFESSIONS` (12), `INTERESTS`, `FLOWERS`, `TREES` (com cores por estação em `keys`), `ANIMALS`, temperamentos e falas.
+   - `calendar.js`: `CALENDAR` e `calendarInfo()`, calendário lunar de 13 meses × 28 dias, começando no Ano 21. A lua cheia cai no dia 15 e o Lightsday é o dia de descanso.
+   - `seasons.js`: `SEASONS`, `MONTH_CLIMATE`, `WEATHER`, `FESTIVALS`, `JOB_SEASONS`, `INDOOR_JOBS`, `WEATHER_LINES`, `SEASON_WORK`.
+   - `money.js`: `money()`, em que 1 coroa (cr) = 20 pratas (s) = 240 cobres (c), e todo valor no código é contado em cobre. Tabelas `PRICES`, `JOB_PAY`, `PAY_SEASON`, `TIERS`, `TOOLS`, `VALUABLES`, `GOODS` (quem vende o quê), `SPECIAL_ACCOUNTS` e `SHOP`.
+   - `towns.js`: `MONEY_LINES`; `TOWNS` (Thornwick ao sul, Highcairn ao norte, Ironhollow a leste, Fernwatch a oeste, com notícias, mercadorias, passagem e estalagem), `HAUL` (o que os carroceiros entregam ou coletam, de quem, onde param, por estação), `HORSES` (raças à venda) e `RIDERS`.
+3. `world/` (constrói a vila ao ser importado):
+   - `common.js`: `rand`, `SPOTS`, a disposição das estradas, `lanePt(road, t, o)` e `ROAD_END` (116); as estradas continuam como trilhas até t 290, com placas para cada cidade.
+   - `decor.js` (instancing, flores, placas), `ground.js` (chão, praça de raio 20, 4 estradas), `buildings.js` (`makeHouse`, só para taverna, capela e banco; chaminés).
+   - `planner.js`: `planHome(h)` calcula cômodos e m² a partir da família (salão, despensa, quartos por idade/sexo, parlour/loft para sobra, `TRADE_ROOMS`: ala de ofício na frente ou puxado nos fundos) e decide 1 ou 2 andares (idosos sempre térreo). `describeHome` gera o texto do livro-razão.
+   - `homes.js`: `buildHome` (sobrado com balanço, ala em L com vitrine, puxado, chaminé no salão, proxy invisível para a câmera).
+   - `households.js` (`makeHousehold`, `HOUSES`, `HOUSEHOLDS`, `LOTS` a 45/67/89 ao longo de cada estrada, 17 do eixo), `animals.js`, `lots.js` (`buildLot`: cerca, jardim, horta, animais).
+   - `landmarks.js` (taverna, capela, forja, fazenda, portão em z 101, banca de ervas), `plaza.js` (poço, bancas, bancos, lampiões), `trees.js`, `bank.js` (Casa de Contagem), `models.js` (`horseModel`, `animateHorse`, `cartModel`, `sitPose`), `stable.js` (estábulo e piquete, fora do portão).
+   - `places.js`: `PLACES` (TAVERN, CHAPEL, PLAZA, BANK…); cada lugar sabe como chegar a uma estrada (`path`, `road`, `t`).
+   - `merge.js`: chama `mergeStatic()` quando a vila está pronta.
+   - `characters.js` (`makeCharacter`, `createHumanoid`, `animateRig`) e `collision.js`.
 
      | Lugar | Posição |
      |---|---|
@@ -46,30 +60,24 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
      | Casa de Contagem (banco) | (12.5, -25) |
      | Estábulo e piquete | (15.5, 111.5), fora do portão |
 
-   - A praça tem o poço, bancas, bancos e lampiões.
-   - **Importante:** qualquer coisa nova que use `rand()` antes do fim do mundo muda o layout da vila. Por isso a economia usa outro gerador, `erand()`.
-   - Seção HORSES AND CARTS: `bake(root, keep)` junta as malhas de um modelo por material (pernas e rodas ficam à parte); também tem `horseModel`, `animateHorse`, `cartModel` (com carga trocável) e `sitPose`.
-   - `mergeStatic` mantém só posição e normal, porque as malhas do `bake` não têm uv.
-10. `PLACES` (TAVERN, CHAPEL, PLAZA, BANK…): cada lugar sabe como chegar a uma estrada (`path`, `road`, `t`). Depois disso, `mergeStatic()` junta as malhas estáticas por material para ganhar desempenho.
-11. Tempo, céu e clima:
-    - Funções de tempo: `advanceTime(dt)` e `advanceHours(dh)`.
-    - Céu: `SKY_KEYS`, lua com fase, estrelas.
-    - Clima: o módulo `climate` com chuva e neve em partículas, neve acumulada, chão molhado, raios, fumaça das chaminés e fogueira de festival.
-12. Economia: `ACCOUNTS`, com instituições (`TREASURY`, `CHAPEL`, `BANK`) e `PLAYER_ACC`.
-    - Funções principais: `pay`, `buy`, `bankVisit` e `bankNeed`.
-    - Ciclo: `endOfDay` e `endOfMonth`, `morningErrands` e `noonEconomy`, chamados por `updateEconomy()`.
-13. `desiredPlace(n)`: as rotinas diárias levam em conta hora, lua, festival, clima, estação, idas ao banco e falta de dinheiro. `buildRoute` faz o NPC andar pelas estradas.
-14. Spawn, IA dos NPCs (`updateNPC`, `separateNPCs`) e `contextLine()` (falas que dependem do contexto).
-15. Diálogo com escolhas (`choicesFor`, `choose`), entrada de teclado e toque, jogador, câmera, compras e banco do jogador, livro-razão (tecla L) e `updateUI`.
-16. Seção TRAFFIC (antes do loop):
-    - `traffic`: carroças, diligência e cavaleiros são "atores" com `def`, `pos` e `label`, então dá para conversar com eles (`actors()` junta os NPCs e o tráfego).
-    - Rotas: `arrivalRoute` e `exitRoute` fazem os veículos andar pela pista, contornar o poço (`aroundWell`) e dar meia-volta.
-    - Na parada, `vehicleArrived` faz a transação real: `pay` entre o morador e a conta da cidade.
-    - `trafficRates` regula o movimento por hora, clima, Lightsday e festival; a diligência vem às 7h30 e às 13h30.
-    - Carona: `rideWith` → `board`, e o jogador vai sentado na traseira (pula para descer).
-    - Cavalo do jogador: `myHorse`, `buyHorse`/`sellHorse`, `toggleHorse` (H ou botão 🐎; se o cavalo estiver longe, ele vem trotando).
-17. Seção TRAVEL: `goToTown` e `leaveTown` passam as horas da viagem; a cidade é o painel `#journey` (`renderTown`), e o tempo para enquanto você está lá.
-18. Loop principal.
+4. `game/` (sistemas do jogo). Esses módulos importam uns aos outros em ciclo, então **no nível do módulo só ficam declarações**. Qualquer código que faça algo ao carregar (criar malhas, ler outro módulo, montar listas) vai para `export function init()`, e o `main.js` chama os `init` na ordem certa. Variáveis que vários módulos alteram são objetos compartilhados (`jump`, `view`, `interaction`, `dialogue`, `travel`…), porque um módulo não pode reatribuir o `let` exportado de outro.
+   - `time.js`: `gameTime`, `advanceTime(dt)`, `advanceHours(dh)`.
+   - `sky.js`: `SKY_KEYS`, sol e sombras, lua com fase, estrelas.
+   - `weather.js`: `climate`, com chuva e neve em partículas, neve acumulada, chão molhado, raios, fumaça das chaminés e fogueira de festival; os parâmetros de URL (`?month=…`).
+   - `economy.js`: `ACCOUNTS`, com instituições (`TREASURY`, `CHAPEL`, `BANK`) e `PLAYER_ACC`. Funções principais: `pay`, `buy`, `bankVisit` e `bankNeed`. Ciclo: `endOfDay` e `endOfMonth`, `morningErrands` e `noonEconomy`, chamados por `updateEconomy()`.
+   - `routines.js`: `desiredPlace(n)` (hora, lua, festival, clima, estação, idas ao banco e falta de dinheiro) e `buildRoute`.
+   - `npcs.js`: `player`, spawn e IA dos NPCs (`updateNPC`, `separateNPCs`, `contextLine()`).
+   - `dialogue.js` (`choicesFor`, `choose`), `input.js` (teclado e toque, `view` da câmera), `player.js`, `camera.js`, `ui.js` (`updateUI`, rótulos), `trade.js` (compras e banco do jogador), `ledger.js` (livro-razão, tecla L).
+   - `traffic.js`:
+     - `traffic`: carroças, diligência e cavaleiros são "atores" com `def`, `pos` e `label`, então dá para conversar com eles (`actors()` junta os NPCs e o tráfego).
+     - Rotas: `arrivalRoute` e `exitRoute` fazem os veículos andar pela pista, contornar o poço (`aroundWell`) e dar meia-volta.
+     - Na parada, `vehicleArrived` faz a transação real: `pay` entre o morador e a conta da cidade.
+     - `trafficRates` regula o movimento por hora, clima, Lightsday e festival; a diligência vem às 7h30 e às 13h30.
+     - Carona: `rideWith` → `board`, e o jogador vai sentado na traseira (pula para descer).
+     - Cavalo do jogador: `myHorse`, `buyHorse`/`sellHorse`, `toggleHorse` (H ou botão 🐎; se o cavalo estiver longe, ele vem trotando).
+   - `travel.js`: `goToTown` e `leaveTown` passam as horas da viagem; a cidade é o painel `#journey` (`renderTown`), e o tempo para enquanto você está lá.
+   - `wildlife.js`: `updateAnimal`, `updateBees`.
+5. `main.js`: imports na ordem, chamadas dos `init`, e o loop (`engine.runRenderLoop`, com `flush()` antes de `scene.render()`).
 
 ## O que já existe (em ordem)
 1. Personagem em 3ª pessoa que anda, corre e pula; controles de toque.
@@ -83,16 +91,20 @@ Um jogo 3D pequeno, low-poly e sem foco em realismo, para **explorar e construir
    - O livro-razão (L) mostra tudo isso.
 7. Casas planejadas pela família: cômodos e área (≈55–210 m²) vêm de quem mora e do ofício; o valor da casa é proporcional à área.
 8. Tráfego e viagem: carroças das 4 cidades vizinhas entregam ou coletam carga (com dinheiro de verdade, que aparece no livro-razão), cavaleiros passam ou param, e há a diligência da praça. O jogador viaja de carona, a pé ou a cavalo (pelo fim de qualquer estrada) e compra cavalos no estábulo.
+9. Migração para **Babylon.js** com o código dividido em módulos ES (`src/`); visual igual ao da versão Three.js, com menos draw calls (personagens e animais juntados em poucas malhas).
 
 ## Testes (Windows, sem Python, com node disponível)
-- Sintaxe: extrair o `<script type="module">` para um `.mjs` e rodar `node --check`.
+- Sintaxe: `node --check` em cada arquivo de `src/`.
+- Servidor local: um script node que serve a pasta do repositório (módulos não carregam por `file://`). Ele também gera uma página de debug que esconde `#click-overlay`, mostra erros em `#place` e injeta ganchos nos módulos (troca de texto por arquivo, com erro se o trecho sumir).
+- Ganchos úteis na URL de debug:
+  - `?px=&pz=` (posição inicial), `?yaw=&pitch=&dist=` (câmera), `?nocol` (câmera sem colisão);
+  - `?warp=N` (simula N quadros antes de renderizar, para o tráfego andar) e `?follow=carter`;
+  - `?act=<js>` e `?act2=<js>`: rodam código com todos os exports de `game/` à mão (via `with (G)`), por exemplo `goToTown('ironhollow','foot')`. Na página fica `window.G` e `window.__stats()` (malhas, malhas ativas, draw calls). Isso é necessário porque o tempo virtual do Edge quase não avança com SwiftShader.
 - Visual: Edge headless.
-  - Comando: `msedge.exe --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1100,700 --virtual-time-budget=9000 --user-data-dir=<pasta nova> --screenshot=<arquivo> file:///...`.
+  - Comando: `msedge.exe --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1100,700 --virtual-time-budget=12000 --user-data-dir=<pasta nova> --screenshot=<arquivo> http://localhost:<porta>/debug.html?...`.
   - O processo volta antes de terminar, então é preciso esperar o PNG aparecer.
   - Usar nomes com timestamp e **nunca** `rm` com variáveis.
-- Usar uma cópia de debug da página: esconder `#click-overlay`, mudar a posição inicial do jogador e mostrar erros em `#place`.
-- Na cópia de debug dá para injetar `?warp=N` (simula N quadros antes de renderizar, para o tráfego andar) e `?act=<js>` (eval no escopo do módulo, por exemplo `goToTown('ironhollow','foot')`), porque o tempo virtual do Edge quase não avança com SwiftShader.
-- Opções na URL para pular para um momento: `?month=0-12&day=1-28&hour=0-24&weather=clear|cloudy|rain|storm|snow|fog`.
+- Opções na URL (também no jogo normal) para pular para um momento: `?month=0-12&day=1-28&hour=0-24&weather=clear|cloudy|rain|storm|snow|fog`.
 
 ## Rumo / ideias para os próximos passos
 - O mundo deve se expandir para além da vila humana, rumo à fantasia mágica do usuário. Há mistérios plantados para isso:
